@@ -6,7 +6,7 @@
 #include <sys/utsname.h>
 #include <sys/statvfs.h>
 
-#define APP_VERSION "1.3"
+#define APP_VERSION "1.4"
 #define APP_ID "io.github.xfcestore.Store"   /* replace with an ID under a domain/account you own */
 #define ICON_SZ 40
 #define FLATHUB_URL "https://dl.flathub.org/repo/flathub.flatpakrepo"
@@ -41,9 +41,9 @@ static void i18n_init(const char *lang) {   /* lang: "auto", "en" or "pt" */
         {"Updating Flatpak catalogs…", "Atualizando catálogos Flatpak…"},
         {"Installing %s…", "Instalando %s…"}, {"Removing %s…", "Removendo %s…"},
         {"Updating package lists (apt update)…", "Atualizando lista de pacotes (apt update)…"},
-        {"Details (log)", "Detalhes (log)"}, {"Reload catalogs", "Recarregar catálogos"},
-        {"Update package lists", "Atualizar lista de pacotes"}, {"About", "Sobre"},
-        {"Settings", "Configurações"}, {"Close", "Fechar"}, {"Flatpak repositories", "Repositórios Flatpak"},
+        {"Details (log)", "Detalhes (log)"}, {"Refresh catalogs and package lists", "Atualizar catálogos e lista de pacotes"},
+        {"About", "Sobre"},
+        {"Settings", "Configurações"}, {"Flatpak repositories", "Repositórios Flatpak"},
         {"Enable Flathub", "Ativar o Flathub"}, {"Flathub is enabled.", "O Flathub está ativado."},
         {"Flathub is not enabled.", "O Flathub não está ativado."}, {"Name", "Nome"}, {"Add", "Adicionar"},
         {"Remove selected", "Remover selecionado"}, {"Repository name", "Nome do repositório"},
@@ -69,7 +69,8 @@ static void i18n_init(const char *lang) {   /* lang: "auto", "en" or "pt" */
          "Uma operação ainda está em andamento. Aguarde o fim antes de fechar."},
         /* updates */
         {"Updates", "Atualizações"}, {"Updates (%u)", "Atualizações (%u)"},
-        {"Check for updates", "Verificar atualizações"}, {"Update", "Atualizar"}, {"Update anyway", "Atualizar mesmo assim"},
+        {"Check for updates", "Verificar atualizações"},
+        {"Refreshes the package lists (asks for your password) and looks for updates.", "Atualiza a lista de pacotes (pede a senha) e procura atualizações."}, {"Update", "Atualizar"}, {"Update anyway", "Atualizar mesmo assim"},
         {"Upgrade", "Atualizar"}, {"New", "Novo"}, {"Held back", "Retido"},
         {"Remove (installed by you)", "Remover (instalado por você)"},
         {"Package", "Pacote"}, {"Change", "Mudança"}, {"Action", "Ação"}, {"Source", "Fonte"}, {"Size", "Tamanho"},
@@ -124,7 +125,8 @@ static void i18n_init(const char *lang) {   /* lang: "auto", "en" or "pt" */
 }
 
 /* ---------- categories ---------- */
-enum { CAT_ALL, CAT_INST, CAT_UPD, CAT_NET, CAT_MEDIA, CAT_OFFICE, CAT_GFX, CAT_GAMES, CAT_DEV, CAT_EDU, CAT_UTIL, CAT_SYS, N_CATS };
+enum { CAT_ALL, CAT_INST, CAT_UPD, CAT_NET, CAT_MEDIA, CAT_OFFICE, CAT_GFX, CAT_GAMES, CAT_DEV, CAT_EDU, CAT_UTIL, CAT_SYS, N_CATS,
+       CAT_SET = N_CATS };                  /* the Settings page: not a category, just another sidebar entry */
 static const char *CAT_NAME[] = {"All apps", "Installed", "Updates", "Internet", "Multimedia", "Office", "Graphics", "Games",
     "Development", "Education & Science", "Utilities", "System"};
 static const char *CAT_ICON[] = {"view-grid-symbolic", "emblem-ok-symbolic", "software-update-available-symbolic",
@@ -808,7 +810,7 @@ typedef struct {
     gboolean acting, has_fp, flathub_on, show_log, setup_done, setup_asked, fail;
     char *lang;
     /* updates page */
-    GtkWidget *stack, *upd_sum, *upd_note, *chk_deb, *chk_fp, *upd_btn, *upd_chk_btn, *upd_lists_btn, *rb_bar, *rb_lbl, *cats_tree;
+    GtkWidget *stack, *upd_sum, *upd_note, *chk_deb, *chk_fp, *upd_btn, *upd_chk_btn, *rb_bar, *rb_lbl, *cats_tree, *side_tree;
     GtkListStore *ustore, *side;                /* ustore: name, change, action, source, size; side: sidebar rows */
     AptPlan *plan;                              /* the Debian plan that "Update" would apply (NULL: nothing to do or blocked) */
     UpdMode mode; UpdNote note;
@@ -876,7 +878,7 @@ static Entry *selected(App *a) {
 
 static void refresh_btn(App *a) {
     upd_buttons(a);
-    if (a->cat == CAT_UPD) return;                  /* the Updates page has its own buttons and status */
+    if (a->cat == CAT_UPD || a->cat == CAT_SET) return;   /* these pages have their own controls */
     Entry *e = selected(a);
     gtk_widget_set_sensitive(a->btn, e && !a->acting);
     gtk_button_set_label(GTK_BUTTON(a->btn), e && is_inst(a, e) ? _("Remove") : _("Install"));
@@ -919,7 +921,7 @@ static void cell_func(GtkTreeViewColumn *col, GtkCellRenderer *r, GtkTreeModel *
 static gboolean match(App *a, Entry *e, int sm, const char *q) {
     if (sm && e->src != (Src)(sm - 1)) return FALSE;
     if (a->cat == CAT_INST && !is_inst(a, e)) return FALSE;
-    if (a->cat >= CAT_NET && !(e->cats & (1u << a->cat))) return FALSE;
+    if (a->cat >= CAT_NET && a->cat < N_CATS && !(e->cats & (1u << a->cat))) return FALSE;
     return !*q || strcasestr(e->name, q) || strcasestr(e->id, q) || (e->desc && strcasestr(e->desc, q));
 }
 
@@ -934,7 +936,7 @@ static void rebuild(App *a) {
         for (guint j = 0; lists[i] && j < lists[i]->len; j++)
             if (match(a, lists[i]->pdata[j], sm, q)) { gtk_list_store_insert_with_values(a->store, NULL, -1, 0, lists[i]->pdata[j], -1); n++; }
     gtk_tree_view_set_model(GTK_TREE_VIEW(a->tree), GTK_TREE_MODEL(a->store));
-    if (a->cat != CAT_UPD) {
+    if (a->cat != CAT_UPD && a->cat != CAT_SET) {
         char *s = g_strdup_printf(n ? _("%u apps") : _("No apps found"), n);
         set_status(a, s); g_free(s);
     }
@@ -1121,7 +1123,8 @@ static void on_action_done(App *a, gboolean ok, const char *out, gpointer u) {
 
 static void on_aptupd_done(App *a, gboolean ok, const char *out, gpointer u) {
     on_action_done(a, ok, out, u);
-    if (ok) { load_catalog(a, SRC_APT); start_check(a); }   /* fresh lists: look for updates again */
+    if (ok) load_catalog(a, SRC_APT);
+    start_check(a);                                 /* fresh lists (or the old ones, if this failed): look for updates */
 }
 
 static void start_action(App *a, const char *msg, const char *const *v, DoneFn fn, gpointer ud, gboolean c_locale) {
@@ -1191,16 +1194,14 @@ static void on_btn(GtkButton *b, App *a) {
 }
 
 /* ---------- menu actions ---------- */
-static void act_reload(GSimpleAction *s, GVariant *p, gpointer d) {
-    App *a = d;
-    if (a->has_fp) update_appstream(a);             /* reloads the Flatpak catalog when it finishes */
-    load_catalog(a, SRC_APT);
-}
-
-static void act_apt_update(GSimpleAction *s, GVariant *p, gpointer d) {
+/* One "refresh" for everything: Flatpak catalogs, apt package lists (needs authorization), then the update check. */
+static void act_refresh(GSimpleAction *s, GVariant *p, gpointer d) {
     App *a = d; if (a->acting) return;
-    const char *v[] = {"pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "update", NULL};
-    start_action(a, _("Updating package lists (apt update)…"), v, on_aptupd_done, NULL, FALSE);
+    if (a->has_fp) update_appstream(a);             /* reloads the Flatpak catalog when it finishes */
+    if (a->has_apt) {
+        const char *v[] = {"pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "update", NULL};
+        start_action(a, _("Updating package lists (apt update)…"), v, on_aptupd_done, NULL, FALSE);
+    } else { load_catalog(a, SRC_APT); start_check(a); }
 }
 
 static void act_search(GSimpleAction *s, GVariant *p, gpointer d) { gtk_widget_grab_focus(((App *)d)->entry); }
@@ -1285,9 +1286,8 @@ static char *protected_names(const AptPlan *p) {
 }
 
 static void side_label(App *a, guint n) {        /* "Updates (3)" in the sidebar */
-    GtkTreeIter it; char path[8];
+    GtkTreeIter it; const char *path = "1";                    /* row 1 of the bottom list */
     char *t = n ? g_strdup_printf(_("Updates (%u)"), n) : g_strdup(_(CAT_NAME[CAT_UPD]));
-    g_snprintf(path, sizeof path, "%d", CAT_UPD);
     if (a->side && gtk_tree_model_get_iter_from_string(GTK_TREE_MODEL(a->side), &it, path))
         gtk_list_store_set(a->side, &it, 1, t, -1);
     g_free(t);
@@ -1308,7 +1308,6 @@ static void upd_buttons(App *a) {
                    (fp_ok && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->chk_fp)));
     gtk_widget_set_sensitive(a->upd_btn, idle && sel);
     gtk_widget_set_sensitive(a->upd_chk_btn, idle);
-    gtk_widget_set_sensitive(a->upd_lists_btn, idle && a->has_apt);
 }
 
 static void upd_render(App *a) {
@@ -1660,8 +1659,7 @@ static void on_upd_apply(GtkButton *b, App *a) {
 }
 
 static void on_upd_toggle(GtkToggleButton *t, App *a) { upd_buttons(a); }
-static void on_upd_check(GtkButton *b, App *a) { a->fail = FALSE; start_check(a); }
-static void on_upd_lists(GtkButton *b, App *a) { act_apt_update(NULL, NULL, a); }
+static void on_upd_check(GtkButton *b, App *a) { a->fail = FALSE; act_refresh(NULL, NULL, a); }
 static void on_rb_response(GtkInfoBar *bar, int resp, App *a) { a->reboot_dismissed = TRUE; gtk_widget_hide(GTK_WIDGET(bar)); }
 
 static GtkWidget *build_reboot_bar(App *a) {
@@ -1709,18 +1707,16 @@ static GtkWidget *build_updates_page(App *a) {
 
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     a->upd_chk_btn = gtk_button_new_with_label(_("Check for updates"));
-    a->upd_lists_btn = gtk_button_new_with_label(_("Update package lists"));
+    gtk_widget_set_tooltip_text(a->upd_chk_btn, _("Refreshes the package lists (asks for your password) and looks for updates."));
     a->upd_btn = gtk_button_new_with_label(_("Update"));
     gtk_widget_set_size_request(a->upd_btn, 110, -1);
     gtk_box_pack_start(GTK_BOX(row), a->upd_chk_btn, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(row), a->upd_lists_btn, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(row), a->upd_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), row, FALSE, FALSE, 0);
 
     g_signal_connect(a->chk_deb, "toggled", G_CALLBACK(on_upd_toggle), a);
     g_signal_connect(a->chk_fp, "toggled", G_CALLBACK(on_upd_toggle), a);
     g_signal_connect(a->upd_chk_btn, "clicked", G_CALLBACK(on_upd_check), a);
-    g_signal_connect(a->upd_lists_btn, "clicked", G_CALLBACK(on_upd_lists), a);
     g_signal_connect(a->upd_btn, "clicked", G_CALLBACK(on_upd_apply), a);
     return box;
 }
@@ -1765,7 +1761,7 @@ static void search_extra(App *a, const char *q) {
 
 static void on_search(GtkWidget *w, App *a) {
     const char *q = gtk_entry_get_text(GTK_ENTRY(a->entry));
-    if (a->cat == CAT_UPD) {                        /* searching only makes sense on the app list: go back to it */
+    if (a->cat == CAT_UPD || a->cat == CAT_SET) {   /* searching only makes sense on the app list: go back to it */
         GtkTreePath *p0 = gtk_tree_path_new_first();
         gtk_tree_selection_select_path(gtk_tree_view_get_selection(GTK_TREE_VIEW(a->cats_tree)), p0);
         gtk_tree_path_free(p0);                     /* on_cat() switches the page and rebuilds the list */
@@ -1780,15 +1776,19 @@ static void on_search(GtkWidget *w, App *a) {
 
 static void on_sel(GtkTreeSelection *s, App *a) { a->fail = FALSE; refresh_btn(a); }
 
-static void on_cat(GtkTreeSelection *s, App *a) {
-    GtkTreeModel *m; GtkTreeIter it;
-    if (!gtk_tree_selection_get_selected(s, &m, &it)) return;
-    GtkTreePath *p = gtk_tree_model_get_path(m, &it);
-    a->cat = gtk_tree_path_get_indices(p)[0]; gtk_tree_path_free(p);
-    gboolean upd = a->cat == CAT_UPD;
-    gtk_stack_set_visible_child_name(GTK_STACK(a->stack), upd ? "updates" : "apps");
-    gtk_widget_set_visible(a->btn, !upd);           /* Install/Remove belongs to the app list */
-    if (upd) upd_render(a); else rebuild(a);
+static void on_cat(GtkTreeSelection *s, App *a) {   /* shared by the category list and the bottom list */
+    GtkTreeModel *m; GtkTreeIter it; int id;
+    if (!gtk_tree_selection_get_selected(s, &m, &it)) return;   /* also what the "unselect the other list" below triggers */
+    gtk_tree_model_get(m, &it, 2, &id, -1);
+    a->cat = id;
+    GtkWidget *other = gtk_tree_selection_get_tree_view(s) == GTK_TREE_VIEW(a->cats_tree) ? a->side_tree : a->cats_tree;
+    gtk_tree_selection_unselect_all(gtk_tree_view_get_selection(GTK_TREE_VIEW(other)));   /* only one entry is selected overall */
+    gboolean apps = id != CAT_UPD && id != CAT_SET;
+    gtk_stack_set_visible_child_name(GTK_STACK(a->stack), id == CAT_UPD ? "updates" : id == CAT_SET ? "settings" : "apps");
+    gtk_widget_set_visible(a->btn, apps);           /* Install/Remove belongs to the app list */
+    if (id == CAT_UPD) upd_render(a);
+    else if (id == CAT_SET) set_status(a, "");
+    else rebuild(a);
 }
 
 /* closing mid-operation would close the pipes of apt/dpkg, which could interrupt them half way */
@@ -1824,12 +1824,7 @@ static GtkWidget *scrolled(GtkWidget *child, GtkPolicyType h) {
     return sw;
 }
 
-static GtkWidget *build_sidebar(void) {
-    GtkListStore *st = gtk_list_store_new(2, G_TYPE_STRING, G_TYPE_STRING);
-    for (int i = 0; i < N_CATS; i++) {
-        char *ic = themed_icon(CAT_ICON[i]);
-        gtk_list_store_insert_with_values(st, NULL, -1, 0, ic, 1, _(CAT_NAME[i]), -1); g_free(ic);
-    }
+static GtkWidget *cat_tree(GtkListStore *st) {      /* icon, name, id */
     GtkWidget *t = gtk_tree_view_new_with_model(GTK_TREE_MODEL(st));
     gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(t), FALSE);
     GtkTreeViewColumn *c = gtk_tree_view_column_new();
@@ -1839,20 +1834,36 @@ static GtkWidget *build_sidebar(void) {
     gtk_tree_view_column_add_attribute(c, ri, "icon-name", 0);
     gtk_tree_view_column_add_attribute(c, rt, "text", 1);
     gtk_tree_view_append_column(GTK_TREE_VIEW(t), c);
-    GtkWidget *sw = scrolled(t, GTK_POLICY_NEVER);
-    gtk_widget_set_size_request(sw, 190, -1);
-    g_object_set_data(G_OBJECT(sw), "tree", t);
-    g_object_set_data(G_OBJECT(sw), "store", st);
-    return sw;
+    return t;
+}
+
+static void cat_row(GtkListStore *st, int id, const char *name, const char *icon) {
+    char *ic = themed_icon(icon);
+    gtk_list_store_insert_with_values(st, NULL, -1, 0, ic, 1, name, 2, id, -1); g_free(ic);
+}
+
+/* Top: the app categories.  Bottom, always visible: Installed, Updates and Settings. */
+static GtkWidget *build_sidebar(App *a) {
+    GtkListStore *st = gtk_list_store_new(3, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT);
+    cat_row(st, CAT_ALL, _(CAT_NAME[CAT_ALL]), CAT_ICON[CAT_ALL]);
+    for (int i = CAT_NET; i < N_CATS; i++) cat_row(st, i, _(CAT_NAME[i]), CAT_ICON[i]);
+    a->side = gtk_list_store_new(3, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT);
+    cat_row(a->side, CAT_INST, _(CAT_NAME[CAT_INST]), CAT_ICON[CAT_INST]);
+    cat_row(a->side, CAT_UPD, _(CAT_NAME[CAT_UPD]), CAT_ICON[CAT_UPD]);       /* row 1: see side_label() */
+    cat_row(a->side, CAT_SET, _("Settings"), "emblem-system-symbolic");
+    a->cats_tree = cat_tree(st); a->side_tree = cat_tree(a->side);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_box_pack_start(GTK_BOX(box), scrolled(a->cats_tree, GTK_POLICY_NEVER), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(box), a->side_tree, FALSE, FALSE, 0);
+    gtk_widget_set_size_request(box, 190, -1);
+    return box;
 }
 
 static GtkWidget *build_menu_button(void) {
-    GMenu *m = g_menu_new(), *s1 = g_menu_new(), *s2 = g_menu_new();
-    g_menu_append(s1, _("Reload catalogs"), "win.reload");
-    g_menu_append(s1, _("Update package lists"), "win.apt-update");
-    g_menu_append(s2, _("Settings"), "win.settings");
-    g_menu_append(s2, _("About"), "win.about");
-    g_menu_append_section(m, NULL, G_MENU_MODEL(s1)); g_menu_append_section(m, NULL, G_MENU_MODEL(s2));
+    GMenu *m = g_menu_new();
+    g_menu_append(m, _("Refresh catalogs and package lists"), "win.refresh");
+    g_menu_append(m, _("About"), "win.about");
     GtkWidget *b = gtk_menu_button_new();
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(b), G_MENU_MODEL(m));
     char *ic = themed_icon("view-more-symbolic");
@@ -1982,25 +1993,22 @@ static void on_never_toggle(GtkToggleButton *t, App *a) {
     start_check(a);                                 /* the plan to apply depends on this switch */
 }
 
-static void on_prefs_destroy(GtkWidget *w, App *a) {
-    a->prefs = a->pf_status = a->pf_btn = a->pf_msg = a->pf_name = a->pf_url = a->pf_list = NULL;
-}
-
 static GtkWidget *heading(const char *t) {
     GtkWidget *l = gtk_label_new(NULL); char *m = g_markup_printf_escaped("<b>%s</b>", t);
     gtk_label_set_markup(GTK_LABEL(l), m); gtk_label_set_xalign(GTK_LABEL(l), 0); g_free(m);
     return l;
 }
 
-static void act_settings(GSimpleAction *s, GVariant *p, gpointer d) {
+static void act_settings(GSimpleAction *s, GVariant *p, gpointer d) {   /* Ctrl+, : select "Settings" in the sidebar */
     App *a = d;
-    if (a->prefs) { gtk_window_present(GTK_WINDOW(a->prefs)); return; }
-    GtkWidget *dlg = a->prefs = gtk_dialog_new_with_buttons(_("Settings"), GTK_WINDOW(a->win),
-        GTK_DIALOG_DESTROY_WITH_PARENT, _("Close"), GTK_RESPONSE_CLOSE, NULL);
-    gtk_window_set_default_size(GTK_WINDOW(dlg), 520, 480);
-    gtk_container_set_border_width(GTK_CONTAINER(dlg), 12);
-    GtkWidget *box = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
-    gtk_box_set_spacing(GTK_BOX(box), 8);
+    GtkTreePath *p2 = gtk_tree_path_new_from_indices(2, -1);
+    gtk_tree_selection_select_path(gtk_tree_view_get_selection(GTK_TREE_VIEW(a->side_tree)), p2);
+    gtk_tree_path_free(p2);
+}
+
+static GtkWidget *build_settings_page(App *a) {
+    GtkWidget *box = a->prefs = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(box), 12);
 
     GtkWidget *fp = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);        /* Flatpak section */
     gtk_widget_set_sensitive(fp, a->has_fp);
@@ -2018,7 +2026,9 @@ static void act_settings(GSimpleAction *s, GVariant *p, gpointer d) {
     gtk_tree_view_insert_column_with_attributes(GTK_TREE_VIEW(a->pf_list), -1, _("Name"), gtk_cell_renderer_text_new(), "text", 0, NULL);
     gtk_tree_view_insert_column_with_attributes(GTK_TREE_VIEW(a->pf_list), -1, "URL", gtk_cell_renderer_text_new(), "text", 1, NULL);
     gtk_tree_view_insert_column_with_attributes(GTK_TREE_VIEW(a->pf_list), -1, _("Type"), gtk_cell_renderer_text_new(), "text", 4, NULL);
-    gtk_box_pack_start(GTK_BOX(fp), scrolled(a->pf_list, GTK_POLICY_AUTOMATIC), TRUE, TRUE, 0);
+    GtkWidget *rsw = scrolled(a->pf_list, GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_size_request(rsw, -1, 130);
+    gtk_box_pack_start(GTK_BOX(fp), rsw, TRUE, TRUE, 0);
     GtkWidget *del = gtk_button_new_with_label(_("Remove selected"));
     gtk_widget_set_halign(del, GTK_ALIGN_END);
     gtk_box_pack_start(GTK_BOX(fp), del, FALSE, FALSE, 0);
@@ -2062,14 +2072,12 @@ static void act_settings(GSimpleAction *s, GVariant *p, gpointer d) {
     g_signal_connect(addb, "clicked", G_CALLBACK(on_add_remote), a);
     g_signal_connect(del, "clicked", G_CALLBACK(on_del_remote), a);
     g_signal_connect(lg, "toggled", G_CALLBACK(on_log_toggle), a);
-    g_signal_connect(dlg, "destroy", G_CALLBACK(on_prefs_destroy), a);
-    g_signal_connect_swapped(dlg, "response", G_CALLBACK(gtk_widget_destroy), dlg);
-    gtk_widget_show_all(dlg);
     prefs_refresh(a);
+    return scrolled(box, GTK_POLICY_NEVER);
 }
 
 static void activate(GtkApplication *gapp, gpointer d) {
-    static const GActionEntry acts[] = {{"reload", act_reload}, {"apt-update", act_apt_update},
+    static const GActionEntry acts[] = {{"refresh", act_refresh},
                                         {"search", act_search}, {"about", act_about}, {"settings", act_settings}};
     GtkWindow *existing = gtk_application_get_active_window(gapp);   /* a second launch only raises the window */
     if (existing) { gtk_window_present(existing); return; }
@@ -2077,6 +2085,7 @@ static void activate(GtkApplication *gapp, gpointer d) {
     App *a = g_new0(App, 1);
     a->has_fp = have("flatpak");
     a->has_apt = have("apt-get");
+    config_load(a);                                 /* the Settings page reads these values when it is built */
     a->fp_upd = g_ptr_array_new_with_free_func(fpupd_free);
     a->all = g_ptr_array_new();
     a->rstore = gtk_list_store_new(5, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_BOOLEAN, G_TYPE_STRING, G_TYPE_STRING);
@@ -2093,7 +2102,7 @@ static void activate(GtkApplication *gapp, gpointer d) {
     gtk_window_set_default_size(GTK_WINDOW(a->win), 1000, 650);
     gtk_window_set_icon_name(GTK_WINDOW(a->win), "system-software-install");
     g_action_map_add_action_entries(G_ACTION_MAP(a->win), acts, G_N_ELEMENTS(acts), a);
-    gtk_application_set_accels_for_action(gapp, "win.reload", (const char *[]){"F5", NULL});
+    gtk_application_set_accels_for_action(gapp, "win.refresh", (const char *[]){"F5", NULL});
     gtk_application_set_accels_for_action(gapp, "win.search", (const char *[]){"<Control>f", NULL});
     gtk_application_set_accels_for_action(gapp, "win.settings", (const char *[]){"<Control>comma", NULL});
 
@@ -2114,7 +2123,7 @@ static void activate(GtkApplication *gapp, gpointer d) {
     gtk_box_pack_start(GTK_BOX(vb), top, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(vb), build_reboot_bar(a), FALSE, FALSE, 0);   /* restart warning, on every page */
 
-    GtkWidget *side = build_sidebar();
+    GtkWidget *side = build_sidebar(a);
     a->store = gtk_list_store_new(1, G_TYPE_POINTER);
     a->tree = gtk_tree_view_new_with_model(GTK_TREE_MODEL(a->store));
     gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(a->tree), FALSE);
@@ -2132,6 +2141,7 @@ static void activate(GtkApplication *gapp, gpointer d) {
     a->stack = gtk_stack_new();                     /* "apps": the list; "updates": the Updates page */
     gtk_stack_add_named(GTK_STACK(a->stack), scrolled(a->tree, GTK_POLICY_AUTOMATIC), "apps");
     gtk_stack_add_named(GTK_STACK(a->stack), build_updates_page(a), "updates");
+    gtk_stack_add_named(GTK_STACK(a->stack), build_settings_page(a), "settings");
     gtk_paned_pack2(GTK_PANED(pn), a->stack, TRUE, FALSE);
     gtk_box_pack_start(GTK_BOX(vb), pn, TRUE, TRUE, 0);
 
@@ -2160,21 +2170,20 @@ static void activate(GtkApplication *gapp, gpointer d) {
     gtk_container_add(GTK_CONTAINER(a->exp), lsw);
     gtk_box_pack_start(GTK_BOX(vb), a->exp, FALSE, FALSE, 0);
 
-    GtkWidget *cats = g_object_get_data(G_OBJECT(side), "tree");
-    a->cats_tree = cats; a->side = g_object_get_data(G_OBJECT(side), "store");
+    GtkWidget *cats = a->cats_tree;
     g_signal_connect(a->entry, "search-changed", G_CALLBACK(on_search), a);
     g_signal_connect(a->combo, "changed", G_CALLBACK(on_search), a);
     g_signal_connect(a->btn, "clicked", G_CALLBACK(on_btn), a);
     g_signal_connect(a->win, "delete-event", G_CALLBACK(on_delete), a);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(a->tree)), "changed", G_CALLBACK(on_sel), a);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(cats)), "changed", G_CALLBACK(on_cat), a);
+    g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(a->side_tree)), "changed", G_CALLBACK(on_cat), a);
     gtk_widget_show_all(a->win);
     gtk_widget_hide(a->prog);
     gtk_widget_grab_focus(a->entry);
     GtkTreePath *p0 = gtk_tree_path_new_first();
     gtk_tree_selection_select_path(gtk_tree_view_get_selection(GTK_TREE_VIEW(cats)), p0); gtk_tree_path_free(p0);
 
-    config_load(a);
     gtk_widget_set_visible(a->exp, a->show_log);
     start(a);
     if (!a->setup_done && !a->has_fp) show_setup(a);   /* with flatpak, on_remotes opens it */
