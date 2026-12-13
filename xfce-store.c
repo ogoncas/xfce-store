@@ -4,12 +4,13 @@
 #include <glib/gstdio.h>
 #include <string.h>
 #include <sys/utsname.h>
+#include <sys/statvfs.h>
 
-#define APP_VERSION "1.2"
+#define APP_VERSION "1.3"
 #define APP_ID "io.github.xfcestore.Store"   /* replace with an ID under a domain/account you own */
 #define ICON_SZ 40
 #define FLATHUB_URL "https://dl.flathub.org/repo/flathub.flatpakrepo"
-#define CACHE_VER "v3"
+#define CACHE_VER "v4"                       /* v4: category bits moved when "Updates" joined the sidebar */
 #define APPSTREAM_MAX_AGE (24 * 3600)        /* seconds before the Flatpak appstream is refreshed on start */
 #define _(s) tr(s)
 
@@ -65,7 +66,55 @@ static void i18n_init(const char *lang) {   /* lang: "auto", "en" or "pt" */
         {"Checking what the removal would affect…", "Verificando o que a remoção afetaria…"},
         {"Removing %s will also remove these packages:", "Remover %s também removerá estes pacotes:"},
         {"An operation is still running. Wait for it to finish before closing.",
-         "Uma operação ainda está em andamento. Aguarde o fim antes de fechar."}};
+         "Uma operação ainda está em andamento. Aguarde o fim antes de fechar."},
+        /* updates */
+        {"Updates", "Atualizações"}, {"Updates (%u)", "Atualizações (%u)"},
+        {"Check for updates", "Verificar atualizações"}, {"Update", "Atualizar"}, {"Update anyway", "Atualizar mesmo assim"},
+        {"Upgrade", "Atualizar"}, {"New", "Novo"}, {"Held back", "Retido"},
+        {"Remove (installed by you)", "Remover (instalado por você)"},
+        {"Package", "Pacote"}, {"Change", "Mudança"}, {"Action", "Ação"}, {"Source", "Fonte"}, {"Size", "Tamanho"},
+        {"Checking for updates…", "Verificando atualizações…"},
+        {"Everything is up to date.", "Tudo está atualizado."},
+        {"%u updates available", "%u atualizações disponíveis"},
+        {"Debian (%u)", "Debian (%u)"}, {"Flatpak (%u)", "Flatpak (%u)"},
+        {"Not enough free disk space (less than 1 GB). Free some space before updating Debian packages.",
+         "Pouco espaço livre em disco (menos de 1 GB). Libere espaço antes de atualizar os pacotes Debian."},
+        {"Safe mode: packages are never removed. Updates that need new or removed packages stay held back.",
+         "Modo seguro: pacotes nunca são removidos. Atualizações que exigem pacotes novos ou remoções ficam retidas."},
+        {"The full update would remove protected packages: %s.",
+         "A atualização completa removeria pacotes protegidos: %s."},
+        {"The full update would remove %s packages, too many to apply automatically.",
+         "A atualização completa removeria %s pacotes, o que é demais para aplicar automaticamente."},
+        {"The full update could not be calculated (common during transitions in Debian unstable): %s",
+         "A atualização completa não pôde ser calculada (comum durante transições no Debian unstable): %s"},
+        {"The update could not be calculated: %s", "A atualização não pôde ser calculada: %s"},
+        {"see the log for details", "veja o log para detalhes"},
+        {"Only safe updates (no removals) will be applied.", "Só as atualizações seguras (sem remoções) serão aplicadas."},
+        {"Debian updates are disabled until this is resolved.", "As atualizações do Debian ficam desativadas até isso ser resolvido."},
+        {"%u packages are held back and will not be updated.", "%u pacotes estão retidos e não serão atualizados."},
+        {"Could not check Flatpak updates (no network?). See the log.",
+         "Não foi possível verificar as atualizações do Flatpak (sem rede?). Veja o log."},
+        {"Debian package lists are %u hours old. Update them for a current view.",
+         "As listas de pacotes do Debian têm %u horas. Atualize-as para ver o estado atual."},
+        {"A restart is needed to finish the updates.", "É preciso reiniciar para concluir as atualizações."},
+        {"The system asked for a restart to finish updating.", "O sistema pediu uma reinicialização para concluir as atualizações."},
+        {"Requested by: %s.", "Pedido por: %s."},
+        {"A newer kernel (%s) is installed, but %s is running.", "Um kernel mais novo (%s) está instalado, mas %s está em execução."},
+        {"Verifying the update plan…", "Verificando o plano de atualização…"},
+        {"The package state changed since the check. Nothing was changed; review the new list.",
+         "O estado dos pacotes mudou desde a verificação. Nada foi alterado; revise a nova lista."},
+        {"Updating Debian packages…", "Atualizando pacotes Debian…"},
+        {"Updating Flatpak apps…", "Atualizando apps Flatpak…"},
+        {"Review updates", "Revisar atualizações"},
+        {"Review what will change before continuing.", "Revise o que vai mudar antes de continuar."},
+        {"Debian: %u to upgrade, %u new, %u to remove", "Debian: %u a atualizar, %u novos, %u a remover"},
+        {"Flatpak: %u updates", "Flatpak: %u atualizações"},
+        {"Packages will be removed. Review the list carefully.", "Pacotes serão removidos. Revise a lista com cuidado."},
+        {"Some of them were installed by you.", "Alguns deles foram instalados por você."},
+        {"Safe mode: nothing will be removed.", "Modo seguro: nada será removido."},
+        {"This update includes %s. A restart will probably be needed afterwards.",
+         "Esta atualização inclui %s. Provavelmente será preciso reiniciar depois."},
+        {"Never remove packages when updating (safe mode)", "Nunca remover pacotes ao atualizar (modo seguro)"}};
     /* Brazilian Portuguese is the only Portuguese translation; it is used for every pt_* locale
        because it is closer to pt_PT than English is. */
     gboolean pt = !g_strcmp0(lang, "pt") || (g_strcmp0(lang, "en") && g_str_has_prefix(g_get_language_names()[0], "pt"));
@@ -75,15 +124,16 @@ static void i18n_init(const char *lang) {   /* lang: "auto", "en" or "pt" */
 }
 
 /* ---------- categories ---------- */
-enum { CAT_ALL, CAT_INST, CAT_NET, CAT_MEDIA, CAT_OFFICE, CAT_GFX, CAT_GAMES, CAT_DEV, CAT_EDU, CAT_UTIL, CAT_SYS, N_CATS };
-static const char *CAT_NAME[] = {"All apps", "Installed", "Internet", "Multimedia", "Office", "Graphics", "Games",
+enum { CAT_ALL, CAT_INST, CAT_UPD, CAT_NET, CAT_MEDIA, CAT_OFFICE, CAT_GFX, CAT_GAMES, CAT_DEV, CAT_EDU, CAT_UTIL, CAT_SYS, N_CATS };
+static const char *CAT_NAME[] = {"All apps", "Installed", "Updates", "Internet", "Multimedia", "Office", "Graphics", "Games",
     "Development", "Education & Science", "Utilities", "System"};
-static const char *CAT_ICON[] = {"view-grid-symbolic", "emblem-ok-symbolic", "network-workgroup-symbolic",
+static const char *CAT_ICON[] = {"view-grid-symbolic", "emblem-ok-symbolic", "software-update-available-symbolic",
+    "network-workgroup-symbolic",
     "applications-multimedia-symbolic", "x-office-document-symbolic", "applications-graphics-symbolic",
     "applications-games-symbolic", "applications-engineering-symbolic", "applications-science-symbolic",
     "applications-utilities-symbolic", "preferences-system-symbolic"};
 /* freedesktop categories -> store categories */
-static const char *CAT_KEYS[] = {NULL, NULL,
+static const char *CAT_KEYS[] = {NULL, NULL, NULL,
     " Network WebBrowser Email Chat InstantMessaging IRCClient P2P FileTransfer News RemoteAccess VideoConference Feed ",
     " AudioVideo Audio Video Music Player Recorder Midi Mixer Sequencer Tuner TV DiscBurning AudioVideoEditing ",
     " Office WordProcessor Spreadsheet Presentation Calendar ContactManagement Database Finance Dictionary Publishing ProjectManagement ",
@@ -468,6 +518,285 @@ static void apt_thread(GTask *t, gpointer src, gpointer data, GCancellable *c) {
     g_task_return_pointer(t, out, (GDestroyNotify)g_ptr_array_unref);
 }
 
+/* ===== BEGIN updates logic (pure: GLib only, no GUI; tested on its own) ===== */
+#define UPD_MAX_REMOVALS 25                 /* a full upgrade that removes more than this is never applied */
+#define UPD_MIN_FREE_BYTES (1024LL * 1024 * 1024)
+
+enum { RM_OK, RM_MANUAL, RM_PROTECTED };    /* why a removal matters */
+typedef struct { char *name, *from, *to; } AptPkg;           /* from == NULL: newly installed */
+typedef struct { char *name; int risk; } AptRm;
+typedef struct {
+    GPtrArray *inst, *remv, *kept;          /* AptPkg*, AptRm*, char* (held back) */
+    char *need, *disk, *err;                /* download size, disk delta and first "E:" line, when apt says them */
+    gboolean ok;                            /* the simulation succeeded */
+    int n_prot, n_manual;                   /* removals that hit protected / manually installed packages */
+} AptPlan;
+typedef struct { char *id, *name, *branch, *remote, *scope, *size; gboolean app; } FpUpd;
+typedef enum { UM_NONE, UM_FULL, UM_SAFE, UM_ERROR } UpdMode;
+typedef enum { UN_NONE, UN_NEVER_REMOVE, UN_PROTECTED, UN_TOO_MANY, UN_FULL_FAILED, UN_SAFE_FAILED, UN_LOW_SPACE } UpdNote;
+
+static void aptpkg_free(gpointer p) { AptPkg *x = p; g_free(x->name); g_free(x->from); g_free(x->to); g_free(x); }
+static void aptrm_free(gpointer p) { AptRm *x = p; g_free(x->name); g_free(x); }
+static void fpupd_free(gpointer p) {
+    FpUpd *x = p; g_free(x->id); g_free(x->name); g_free(x->branch); g_free(x->remote); g_free(x->scope); g_free(x->size); g_free(x);
+}
+
+static void plan_free(AptPlan *p) {
+    if (!p) return;
+    g_ptr_array_unref(p->inst); g_ptr_array_unref(p->remv); g_ptr_array_unref(p->kept);
+    g_free(p->need); g_free(p->disk); g_free(p->err); g_free(p);
+}
+
+static char *base_name(const char *n) { return g_strndup(n, strcspn(n, ": ")); }   /* "libc6:i386" -> "libc6" */
+
+static gboolean glob_match(const char *p, const char *s) {   /* only "*" and "?" */
+    for (; *p; p++, s++) {
+        if (*p == '*') {
+            while (p[1] == '*') p++;
+            if (!p[1]) return TRUE;
+            for (; *s; s++) if (glob_match(p + 1, s)) return TRUE;
+            return glob_match(p + 1, s);
+        }
+        if (!*s || (*p != '?' && *p != *s)) return FALSE;
+    }
+    return !*s;
+}
+
+static gboolean pat_any(const char *const *pats, const char *name) {
+    for (; pats && *pats; pats++) if (glob_match(*pats, name)) return TRUE;
+    return FALSE;
+}
+
+static void plan_add_inst(AptPlan *p, const char *l) {       /* "Inst pkg [old] (new origin [arch])" */
+    const char *n = l + 5; gsize len = strcspn(n, " ");
+    if (!len) return;
+    AptPkg *x = g_new0(AptPkg, 1); x->name = g_strndup(n, len);
+    const char *r = n + len; while (*r == ' ') r++;
+    if (*r == '[') {
+        const char *e = strchr(r, ']');
+        if (e) { if (e > r + 1) x->from = g_strndup(r + 1, e - r - 1); r = e + 1; while (*r == ' ') r++; }
+    }
+    if (*r == '(') { r++; gsize k = strcspn(r, " )"); if (k) x->to = g_strndup(r, k); }
+    g_ptr_array_add(p->inst, x);
+}
+
+static void plan_add_remv(AptPlan *p, const char *l) {       /* "Remv pkg [old]" */
+    const char *n = l + 5; gsize len = strcspn(n, " ");
+    if (!len) return;
+    AptRm *x = g_new0(AptRm, 1); x->name = g_strndup(n, len); g_ptr_array_add(p->remv, x);
+}
+
+/* Reads the output of "apt-get -s <full-upgrade|upgrade>" (run with LC_ALL=C).  The "Inst"/"Remv" lines are the
+   contract of simulation mode; sizes and the held-back list are best effort and simply stay empty when absent. */
+static AptPlan *plan_parse(const char *out, gboolean cmd_ok) {
+    AptPlan *p = g_new0(AptPlan, 1);
+    p->inst = g_ptr_array_new_with_free_func(aptpkg_free);
+    p->remv = g_ptr_array_new_with_free_func(aptrm_free);
+    p->kept = g_ptr_array_new_with_free_func(g_free);
+    gboolean in_kept = FALSE;
+    char **l = g_strsplit(out, "\n", -1);
+    for (int i = 0; l[i]; i++) {
+        char *s = g_strchomp(l[i]);
+        if (in_kept) {
+            if (*s == ' ') {                               /* indented, wrapped list of names */
+                char **w = g_strsplit_set(s, " ", -1);
+                for (int k = 0; w[k]; k++) if (*w[k]) g_ptr_array_add(p->kept, g_strdup(w[k]));
+                g_strfreev(w); continue;
+            }
+            in_kept = FALSE;
+        }
+        const char *t = s; while (*t == ' ') t++;
+        if (g_str_has_prefix(s, "Inst ")) plan_add_inst(p, s);
+        else if (g_str_has_prefix(s, "Remv ")) plan_add_remv(p, s);
+        else if (!strcmp(s, "The following packages have been kept back:") || !strcmp(s, "Not upgrading:")) in_kept = TRUE;
+        else if (g_str_has_prefix(s, "Need to get ")) {      /* "Need to get 0 B/12.3 MB of archives." */
+            const char *a = s + 12, *e = strstr(a, " of archives"), *sl = strchr(a, '/');
+            if (sl && (!e || sl < e)) a = sl + 1;
+            if (!p->need) p->need = e ? g_strndup(a, e - a) : g_strdup(a);
+        } else if (g_str_has_prefix(s, "After this operation, ")) {
+            const char *a = s + 22, *e = strstr(a, " of additional disk space");
+            gboolean freed = strstr(s, "freed") != NULL;
+            if (e && !p->disk) p->disk = g_strdup_printf("%s%.*s", freed ? "-" : "+", (int)(e - a), a);
+        } else if (g_str_has_prefix(t, "Download size: ")) { if (!p->need) p->need = g_strdup(t + 15); }
+        else if (g_str_has_prefix(t, "Space needed: ")) {
+            const char *a = t + 14, *e = strstr(a, " /");
+            if (!p->disk) p->disk = g_strdup_printf("+%.*s", e ? (int)(e - a) : (int)strlen(a), a);
+        } else if (g_str_has_prefix(s, "E: ")) { if (!p->err) p->err = g_strdup(s + 3); }
+    }
+    g_strfreev(l);
+    p->ok = cmd_ok && !p->err;
+    return p;
+}
+
+/* packages whose removal is never accepted: the desktop, the boot and login chain, the package tools,
+   the store itself and the distribution's own meta packages.  "extra" comes from config.ini. */
+static const char *const PROT_PAT[] = {
+    "systemd", "systemd-sysv", "udev", "dbus", "sudo", "polkitd", "policykit-1", "pkexec", "apt", "dpkg", "flatpak",
+    "initramfs-tools", "initramfs-tools-core", "linux-base", "grub*", "shim*",
+    "network-manager*", "wpasupplicant", "ifupdown",
+    "xorg", "xserver-xorg*", "xfce4", "xfce4-session", "xfce4-panel", "xfce4-settings", "xfwm4", "xfdesktop4", "thunar",
+    "lightdm*", "sddm", "gdm3", "slick-greeter", "task-xfce-desktop", "task-desktop", "desktop-base",
+    "agbara-*", "xfce-store*", NULL};
+
+static gboolean is_protected(const char *base, GHashTable *prot, char **extra, const char *running) {
+    if (prot && g_hash_table_contains(prot, base)) return TRUE;              /* Essential, Protected, Priority: required */
+    if (pat_any(PROT_PAT, base) || pat_any((const char *const *)extra, base)) return TRUE;
+    if (g_str_has_prefix(base, "linux-image-") && g_ascii_isalpha(base[12])) return TRUE;   /* linux-image-amd64 &c. */
+    if (running && *running) {                                                /* the kernel that is running now */
+        const char *pre[] = {"linux-image-", "linux-modules-", "linux-modules-extra-", NULL};
+        for (int i = 0; pre[i]; i++) {
+            char *n = g_strdup_printf("%s%s", pre[i], running);
+            gboolean hit = g_str_has_prefix(base, n); g_free(n);
+            if (hit) return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static void plan_classify(AptPlan *p, GHashTable *prot, GHashTable *manual, char **extra, const char *running) {
+    p->n_prot = p->n_manual = 0;
+    for (guint i = 0; i < p->remv->len; i++) {
+        AptRm *r = p->remv->pdata[i]; char *b = base_name(r->name);
+        if (is_protected(b, prot, extra, running)) { r->risk = RM_PROTECTED; p->n_prot++; }
+        else if (manual && g_hash_table_contains(manual, b)) { r->risk = RM_MANUAL; p->n_manual++; }
+        else r->risk = RM_OK;
+        g_free(b);
+    }
+}
+
+/* Which plan may be applied.  The full upgrade (what sid needs during transitions) is used only when it removes
+   nothing protected and not too much; otherwise the conservative "upgrade" (never removes anything) is used. */
+static UpdMode choose_plan(const AptPlan *full, const AptPlan *safe, gboolean never_remove, gboolean low_space, UpdNote *note) {
+    gboolean safe_ok = safe && safe->ok && !safe->remv->len;
+    *note = UN_NONE;
+    if (low_space) { *note = UN_LOW_SPACE; return UM_ERROR; }
+    if (never_remove) { if (safe_ok) { *note = UN_NEVER_REMOVE; return UM_SAFE; } *note = UN_SAFE_FAILED; return UM_ERROR; }
+    if (full && full->ok) {
+        if (!full->n_prot && full->remv->len <= UPD_MAX_REMOVALS) return UM_FULL;
+        *note = full->n_prot ? UN_PROTECTED : UN_TOO_MANY;
+        return safe_ok ? UM_SAFE : UM_ERROR;
+    }
+    *note = UN_FULL_FAILED;
+    return safe_ok ? UM_SAFE : UM_ERROR;
+}
+
+static int cmp_str(gconstpointer a, gconstpointer b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+/* the same plan always gives the same signature, whatever the order of the lines */
+static char *plan_signature(const AptPlan *p) {
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free);
+    for (guint i = 0; i < p->inst->len; i++) {
+        AptPkg *x = p->inst->pdata[i];
+        g_ptr_array_add(v, g_strdup_printf("I %s %s %s", x->name, x->from ? x->from : "", x->to ? x->to : ""));
+    }
+    for (guint i = 0; i < p->remv->len; i++) g_ptr_array_add(v, g_strdup_printf("R %s", ((AptRm *)p->remv->pdata[i])->name));
+    g_ptr_array_sort(v, cmp_str);
+    GString *g = g_string_new(NULL);
+    for (guint i = 0; i < v->len; i++) { g_string_append(g, v->pdata[i]); g_string_append_c(g, '\n'); }
+    char *sum = g_compute_checksum_for_string(G_CHECKSUM_SHA256, g->str, -1);
+    g_string_free(g, TRUE); g_ptr_array_unref(v);
+    return sum;
+}
+
+/* packages in the plan that usually need a restart afterwards */
+static GPtrArray *reboot_triggers(const AptPlan *p) {
+    static const char *const PAT[] = {"linux-image-*", "libc6", "systemd", "dbus", "dbus-broker", "*-microcode", NULL};
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free);
+    for (guint i = 0; i < p->inst->len; i++) {
+        char *b = base_name(((AptPkg *)p->inst->pdata[i])->name); gboolean dup = FALSE;
+        for (guint k = 0; k < v->len; k++) if (!strcmp(v->pdata[k], b)) dup = TRUE;
+        if (!dup && !g_str_has_suffix(b, "-dbg") && pat_any(PAT, b)) g_ptr_array_add(v, b); else g_free(b);
+    }
+    return v;
+}
+
+/* "dpkg-query -W -f='${Package}\t${Essential}\t${Priority}\t${Protected}\n'" -> names that must never go */
+static GHashTable *prot_set_parse(const char *out) {
+    GHashTable *h = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    char **l = g_strsplit(out, "\n", -1);
+    for (int i = 0; l[i]; i++) {
+        char **f = g_strsplit(l[i], "\t", 4);
+        if (g_strv_length(f) == 4 && *f[0] && !strchr(f[0], ' ') &&
+            (!g_strcmp0(f[1], "yes") || !g_strcmp0(f[2], "required") || !g_strcmp0(f[3], "yes")))
+            g_hash_table_add(h, base_name(f[0]));
+        g_strfreev(f);
+    }
+    g_strfreev(l); return h;
+}
+
+static GHashTable *name_set_parse(const char *out) {          /* one package per line (apt-mark showmanual) */
+    GHashTable *h = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    char **l = g_strsplit(out, "\n", -1);
+    for (int i = 0; l[i]; i++) { char *s = g_strstrip(l[i]); if (*s && !strchr(s, ' ')) g_hash_table_add(h, base_name(s)); }
+    g_strfreev(l); return h;
+}
+
+/* Debian version order (dpkg's algorithm), used for kernel release strings such as "6.12.9-amd64" */
+static int ver_order(int c) {
+    if (g_ascii_isdigit(c)) return 0;
+    if (g_ascii_isalpha(c)) return c;
+    if (c == '~') return -1;
+    return c ? c + 256 : 0;
+}
+
+static int ver_cmp(const char *a, const char *b) {
+    while (*a || *b) {
+        int diff = 0;
+        while ((*a && !g_ascii_isdigit(*a)) || (*b && !g_ascii_isdigit(*b))) {
+            int ac = ver_order(*a), bc = ver_order(*b);
+            if (ac != bc) return ac - bc;
+            a++; b++;
+        }
+        while (*a == '0') a++;
+        while (*b == '0') b++;
+        while (g_ascii_isdigit(*a) && g_ascii_isdigit(*b)) { if (!diff) diff = *a - *b; a++; b++; }
+        if (g_ascii_isdigit(*a)) return 1;
+        if (g_ascii_isdigit(*b)) return -1;
+        if (diff) return diff;
+    }
+    return 0;
+}
+
+static const char *kernel_flavor(const char *rel) { const char *d = strchr(rel, '-'); return d ? d + 1 : ""; }
+
+/* Newest installed kernel of the same flavor as the running one, if it is newer than the running one.
+   Input: "dpkg-query -W -f='${Package}\t${db:Status-Abbrev}\n' 'linux-image-*'". */
+static char *newest_kernel(const char *dpkg_out, const char *running) {
+    if (!running || !*running) return NULL;
+    const char *fl = kernel_flavor(running); char *best = NULL;
+    char **l = g_strsplit(dpkg_out, "\n", -1);
+    for (int i = 0; l[i]; i++) {
+        char **f = g_strsplit(l[i], "\t", 2);
+        if (g_strv_length(f) == 2 && g_str_has_prefix(f[0], "linux-image-") && g_ascii_isdigit(f[0][12]) &&
+            (g_str_has_prefix(f[1], "ii") || g_str_has_prefix(f[1], "hi"))) {
+            const char *rel = f[0] + 12;
+            if (!g_str_has_suffix(rel, "-dbg") && !strcmp(kernel_flavor(rel), fl) && ver_cmp(rel, running) > 0 &&
+                (!best || ver_cmp(rel, best) > 0)) { g_free(best); best = g_strdup(rel); }
+        }
+        g_strfreev(f);
+    }
+    g_strfreev(l); return best;
+}
+
+/* "flatpak remote-ls --updates --<scope> --columns=application,branch,origin,download-size,name" */
+static GPtrArray *fp_parse(const char *out, const char *scope, GHashTable *apps) {
+    GPtrArray *v = g_ptr_array_new_with_free_func(fpupd_free);
+    char **l = g_strsplit(out, "\n", -1);
+    for (int i = 0; l[i]; i++) {
+        char **f = g_strsplit(l[i], "\t", 5);
+        if (g_strv_length(f) >= 4 && *f[0] && !strchr(f[0], ' ')) {     /* ids never contain spaces; headers and messages do */
+            FpUpd *x = g_new0(FpUpd, 1);
+            x->id = g_strdup(f[0]); x->branch = g_strdup(f[1]); x->remote = g_strdup(f[2]); x->size = g_strdup(f[3]);
+            x->name = g_strdup(g_strv_length(f) > 4 && *f[4] ? f[4] : f[0]);
+            x->scope = g_strdup(scope); x->app = apps && g_hash_table_contains(apps, f[0]);
+            g_ptr_array_add(v, x);
+        }
+        g_strfreev(f);
+    }
+    g_strfreev(l); return v;
+}
+/* ===== END updates logic ===== */
+
 /* ---------- application state and helpers ---------- */
 typedef struct {
     GtkWidget *win, *entry, *combo, *tree, *btn, *prog, *info, *log, *exp;
@@ -478,10 +807,22 @@ typedef struct {
     int cat, busy; guint gen, pulse, load_gen[N_SRC];
     gboolean acting, has_fp, flathub_on, show_log, setup_done, setup_asked, fail;
     char *lang;
+    /* updates page */
+    GtkWidget *stack, *upd_sum, *upd_note, *chk_deb, *chk_fp, *upd_btn, *upd_chk_btn, *upd_lists_btn, *rb_bar, *rb_lbl, *cats_tree;
+    GtkListStore *ustore, *side;                /* ustore: name, change, action, source, size; side: sidebar rows */
+    AptPlan *plan;                              /* the Debian plan that "Update" would apply (NULL: nothing to do or blocked) */
+    UpdMode mode; UpdNote note;
+    GPtrArray *fp_upd;                          /* FpUpd* */
+    char *note_text, *plan_sig, *reboot_msg, **prot_extra;
+    guint upd_gen;
+    gboolean has_apt, checking, fp_err, never_remove, reboot_dismissed;
 } App;
 
 typedef void (*DoneFn)(App *, gboolean ok, const char *out, gpointer ud);
 typedef struct { App *a; DoneFn fn; gpointer ud; GSubprocess *p; } Job;
+static void start_check(App *a);                /* updates: defined further down */
+static void upd_buttons(App *a);
+static GtkWidget *scrolled(GtkWidget *child, GtkPolicyType h);
 
 static gboolean have(const char *prog) { char *s = g_find_program_in_path(prog); gboolean r = s != NULL; g_free(s); return r; }
 static void set_status(App *a, const char *t) { gtk_label_set_text(GTK_LABEL(a->info), t); }
@@ -534,6 +875,8 @@ static Entry *selected(App *a) {
 }
 
 static void refresh_btn(App *a) {
+    upd_buttons(a);
+    if (a->cat == CAT_UPD) return;                  /* the Updates page has its own buttons and status */
     Entry *e = selected(a);
     gtk_widget_set_sensitive(a->btn, e && !a->acting);
     gtk_button_set_label(GTK_BUTTON(a->btn), e && is_inst(a, e) ? _("Remove") : _("Install"));
@@ -591,8 +934,10 @@ static void rebuild(App *a) {
         for (guint j = 0; lists[i] && j < lists[i]->len; j++)
             if (match(a, lists[i]->pdata[j], sm, q)) { gtk_list_store_insert_with_values(a->store, NULL, -1, 0, lists[i]->pdata[j], -1); n++; }
     gtk_tree_view_set_model(GTK_TREE_VIEW(a->tree), GTK_TREE_MODEL(a->store));
-    char *s = g_strdup_printf(n ? _("%u apps") : _("No apps found"), n);
-    set_status(a, s); g_free(s);
+    if (a->cat != CAT_UPD) {
+        char *s = g_strdup_printf(n ? _("%u apps") : _("No apps found"), n);
+        set_status(a, s); g_free(s);
+    }
     refresh_btn(a);
 }
 
@@ -741,6 +1086,7 @@ static void on_remotes(App *a, gboolean ok, const char *out, gpointer u) {
     g_strfreev(l); busy_add(a, -1);
     load_catalog(a, SRC_FLATPAK);
     if (enabled && appstream_stale(a)) update_appstream(a);
+    start_check(a);                                 /* the list of enabled remotes is known now */
     prefs_refresh(a);
     if (!a->setup_done) show_setup(a);              /* first run: ask once the real state is known */
 }
@@ -774,7 +1120,8 @@ static void on_action_done(App *a, gboolean ok, const char *out, gpointer u) {
 }
 
 static void on_aptupd_done(App *a, gboolean ok, const char *out, gpointer u) {
-    on_action_done(a, ok, out, u); if (ok) load_catalog(a, SRC_APT);
+    on_action_done(a, ok, out, u);
+    if (ok) { load_catalog(a, SRC_APT); start_check(a); }   /* fresh lists: look for updates again */
 }
 
 static void start_action(App *a, const char *msg, const char *const *v, DoneFn fn, gpointer ud, gboolean c_locale) {
@@ -864,6 +1211,520 @@ static void act_about(GSimpleAction *s, GVariant *p, gpointer d) {
         "logo-icon-name", "system-software-install", "license-type", GTK_LICENSE_GPL_3_0, NULL);
 }
 
+/* ---------- updates: Debian + Flatpak ----------
+   Safety design for Debian unstable (sid):
+   1. Nothing is applied blindly.  The plan comes from "apt-get -s", a simulation that needs no privileges.
+   2. A full upgrade that would remove a protected package (desktop, boot chain, package tools, the running kernel,
+      the store, agbara-*, anything from config.ini) or too many packages is replaced by "apt-get upgrade",
+      which never removes anything.  If even that cannot be calculated, Debian updates stay disabled.
+   3. Removals that remain are listed, flagged when the user installed the package, and need an explicit OK.
+   4. Right before applying, the simulation is repeated and compared with what the user saw.
+   5. apt runs with --no-remove whenever the plan removes nothing, and never with --allow-remove-essential.
+   6. Configuration files edited by the user are kept (--force-confold).
+   Flatpak updates never remove apps. */
+static const char *const UPD_ENV[] = {"DEBIAN_FRONTEND=noninteractive", "APT_LISTCHANGES_FRONTEND=none",
+                                      "APT_LISTBUGS_FRONTEND=none", NULL};
+
+static int cmp_aptpkg(gconstpointer x, gconstpointer y) { return strcmp((*(AptPkg *const *)x)->name, (*(AptPkg *const *)y)->name); }
+static int cmp_aptrm(gconstpointer x, gconstpointer y) { return strcmp((*(AptRm *const *)x)->name, (*(AptRm *const *)y)->name); }
+static int cmp_fpupd(gconstpointer x, gconstpointer y) { return g_ascii_strcasecmp((*(FpUpd *const *)x)->name, (*(FpUpd *const *)y)->name); }
+
+static gboolean low_disk_space(void) {
+    static const char *const paths[] = {"/var/cache/apt/archives", "/var", "/", NULL};
+    struct statvfs sv;
+    for (int i = 0; paths[i]; i++)
+        if (statvfs(paths[i], &sv) == 0) return (guint64)sv.f_bavail * sv.f_frsize < (guint64)UPD_MIN_FREE_BYTES;
+    return FALSE;
+}
+
+/* NULL when no restart is needed; otherwise the reasons, translated */
+static char *reboot_text(const char *kern_out, const char *running) {
+    GString *g = g_string_new(NULL);
+    static const char *const flags[] = {"/run/reboot-required", "/var/run/reboot-required", NULL};
+    static const char *const lists[] = {"/run/reboot-required.pkgs", "/var/run/reboot-required.pkgs", NULL};
+    gboolean need = FALSE;
+    for (int i = 0; flags[i]; i++) if (g_file_test(flags[i], G_FILE_TEST_EXISTS)) need = TRUE;
+    if (need) {
+        g_string_append(g, _("The system asked for a restart to finish updating."));
+        for (int i = 0; lists[i]; i++) {
+            char *t = NULL;
+            if (!g_file_get_contents(lists[i], &t, NULL, NULL)) continue;
+            GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+            GString *n = g_string_new(NULL); guint cnt = 0;
+            char **l = g_strsplit(t, "\n", -1);
+            for (int k = 0; l[k]; k++) {
+                char *s = g_strstrip(l[k]);
+                if (!*s || g_hash_table_contains(seen, s)) continue;
+                g_hash_table_add(seen, g_strdup(s));
+                if (cnt++ < 6) { if (n->len) g_string_append(n, ", "); g_string_append(n, s); }
+            }
+            if (cnt > 6) g_string_append_printf(n, " (+%u)", cnt - 6);
+            if (n->len) { g_string_append_c(g, ' '); g_string_append_printf(g, _("Requested by: %s."), n->str); }
+            g_string_free(n, TRUE); g_strfreev(l); g_hash_table_destroy(seen); g_free(t);
+            break;
+        }
+    }
+    char *nk = newest_kernel(kern_out ? kern_out : "", running);
+    if (nk) {
+        if (g->len) g_string_append_c(g, '\n');
+        g_string_append_printf(g, _("A newer kernel (%s) is installed, but %s is running."), nk, running);
+        g_free(nk);
+    }
+    return g->len ? g_string_free(g, FALSE) : (g_string_free(g, TRUE), NULL);
+}
+
+static char *protected_names(const AptPlan *p) {
+    GString *g = g_string_new(NULL); guint n = 0;
+    for (guint i = 0; i < p->remv->len; i++) {
+        AptRm *r = p->remv->pdata[i];
+        if (r->risk != RM_PROTECTED) continue;
+        if (n++ < 6) { if (g->len) g_string_append(g, ", "); g_string_append(g, r->name); }
+    }
+    if (n > 6) g_string_append_printf(g, " (+%u)", n - 6);
+    return g_string_free(g, FALSE);
+}
+
+static void side_label(App *a, guint n) {        /* "Updates (3)" in the sidebar */
+    GtkTreeIter it; char path[8];
+    char *t = n ? g_strdup_printf(_("Updates (%u)"), n) : g_strdup(_(CAT_NAME[CAT_UPD]));
+    g_snprintf(path, sizeof path, "%d", CAT_UPD);
+    if (a->side && gtk_tree_model_get_iter_from_string(GTK_TREE_MODEL(a->side), &it, path))
+        gtk_list_store_set(a->side, &it, 1, t, -1);
+    g_free(t);
+}
+
+static void urow(App *a, const char *name, const char *chg, const char *act, const char *src, const char *size) {
+    gtk_list_store_insert_with_values(a->ustore, NULL, -1, 0, name, 1, chg ? chg : "", 2, act, 3, src, 4, size ? size : "", -1);
+}
+
+static void upd_buttons(App *a) {
+    if (!a->upd_btn) return;                        /* page not built yet */
+    gboolean idle = !a->acting && !a->checking;
+    AptPlan *p = (a->mode == UM_FULL || a->mode == UM_SAFE) ? a->plan : NULL;
+    gboolean deb_ok = p && (p->inst->len || p->remv->len), fp_ok = a->fp_upd->len > 0;
+    gtk_widget_set_sensitive(a->chk_deb, deb_ok);
+    gtk_widget_set_sensitive(a->chk_fp, fp_ok);
+    gboolean sel = (deb_ok && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->chk_deb))) ||
+                   (fp_ok && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->chk_fp)));
+    gtk_widget_set_sensitive(a->upd_btn, idle && sel);
+    gtk_widget_set_sensitive(a->upd_chk_btn, idle);
+    gtk_widget_set_sensitive(a->upd_lists_btn, idle && a->has_apt);
+}
+
+static void upd_render(App *a) {
+    if (!a->upd_sum) return;
+    gtk_list_store_clear(a->ustore);
+    AptPlan *p = (a->mode == UM_FULL || a->mode == UM_SAFE) ? a->plan : NULL;
+    guint n_deb = p ? p->inst->len + p->remv->len : 0, n_fp = a->fp_upd->len;
+    if (p) {
+        for (int pass = 0; pass < 2; pass++)         /* upgrades first, then new packages */
+            for (guint i = 0; i < p->inst->len; i++) {
+                AptPkg *x = p->inst->pdata[i];
+                if ((x->from != NULL) != (pass == 0)) continue;
+                char *chg = x->from ? g_strdup_printf("%s → %s", x->from, x->to ? x->to : "?")
+                                    : g_strdup_printf("→ %s", x->to ? x->to : "?");
+                urow(a, x->name, chg, pass ? _("New") : _("Upgrade"), SRC_NAME[SRC_APT], NULL); g_free(chg);
+            }
+        for (guint i = 0; i < p->remv->len; i++) {
+            AptRm *r = p->remv->pdata[i];
+            urow(a, r->name, NULL, r->risk == RM_MANUAL ? _("Remove (installed by you)") : _("Remove"), SRC_NAME[SRC_APT], NULL);
+        }
+        for (guint i = 0; i < p->kept->len; i++) urow(a, p->kept->pdata[i], NULL, _("Held back"), SRC_NAME[SRC_APT], NULL);
+    }
+    for (guint i = 0; i < n_fp; i++) {
+        FpUpd *f = a->fp_upd->pdata[i];
+        char *src = g_strdup_printf("%s (%s)", !strcmp(f->remote, "flathub") ? "Flathub" : f->remote,
+                                    !strcmp(f->scope, "user") ? _("User") : _("System"));
+        urow(a, f->name, f->branch, _("Update"), src, f->size); g_free(src);
+    }
+
+    char *sum = a->checking ? g_strdup(_("Checking for updates…"))
+              : n_deb + n_fp ? g_strdup_printf(_("%u updates available"), n_deb + n_fp)
+              : g_strdup(_("Everything is up to date."));
+    char *mk = g_markup_printf_escaped("<b>%s</b>", sum);
+    gtk_label_set_markup(GTK_LABEL(a->upd_sum), mk); g_free(mk);
+
+    GString *nt = g_string_new(NULL);
+    const char *tail = a->mode == UM_SAFE ? _("Only safe updates (no removals) will be applied.")
+                                          : _("Debian updates are disabled until this is resolved.");
+    switch (a->note) {
+    case UN_LOW_SPACE: g_string_append(nt, _("Not enough free disk space (less than 1 GB). Free some space before updating Debian packages.")); break;
+    case UN_NEVER_REMOVE: g_string_append(nt, _("Safe mode: packages are never removed. Updates that need new or removed packages stay held back.")); break;
+    case UN_PROTECTED: g_string_append_printf(nt, _("The full update would remove protected packages: %s."), a->note_text); g_string_append_printf(nt, " %s", tail); break;
+    case UN_TOO_MANY: g_string_append_printf(nt, _("The full update would remove %s packages, too many to apply automatically."), a->note_text); g_string_append_printf(nt, " %s", tail); break;
+    case UN_FULL_FAILED: g_string_append_printf(nt, _("The full update could not be calculated (common during transitions in Debian unstable): %s"), a->note_text); g_string_append_printf(nt, " %s", tail); break;
+    case UN_SAFE_FAILED: g_string_append_printf(nt, _("The update could not be calculated: %s"), a->note_text); break;
+    default: break;
+    }
+    if (p && p->kept->len) {
+        if (nt->len) g_string_append_c(nt, '\n');
+        g_string_append_printf(nt, _("%u packages are held back and will not be updated."), p->kept->len);
+    }
+    if (a->fp_err) { if (nt->len) g_string_append_c(nt, '\n'); g_string_append(nt, _("Could not check Flatpak updates (no network?). See the log.")); }
+    gint64 st = a->has_apt ? mtime("/var/lib/apt/periodic/update-success-stamp") : 0;
+    if (st) {
+        gint64 age = g_get_real_time() / G_USEC_PER_SEC - st;
+        if (age > 24 * 3600) {
+            if (nt->len) g_string_append_c(nt, '\n');
+            g_string_append_printf(nt, _("Debian package lists are %u hours old. Update them for a current view."), (guint)(age / 3600));
+        }
+    }
+    gtk_label_set_text(GTK_LABEL(a->upd_note), nt->str);
+    gtk_widget_set_visible(a->upd_note, nt->len > 0);
+    g_string_free(nt, TRUE);
+
+    char *l1 = g_strdup_printf(_("Debian (%u)"), n_deb), *l2 = g_strdup_printf(_("Flatpak (%u)"), n_fp);
+    gtk_button_set_label(GTK_BUTTON(a->chk_deb), l1); gtk_button_set_label(GTK_BUTTON(a->chk_fp), l2);
+    gtk_widget_set_visible(a->chk_deb, a->has_apt); gtk_widget_set_visible(a->chk_fp, a->has_fp);
+    g_free(l1); g_free(l2);
+
+    side_label(a, n_deb + n_fp);
+    if (a->reboot_msg && !a->reboot_dismissed) {
+        char *m = g_markup_printf_escaped("<b>%s</b>\n%s", _("A restart is needed to finish the updates."), a->reboot_msg);
+        gtk_label_set_markup(GTK_LABEL(a->rb_lbl), m); g_free(m);
+        gtk_widget_show(a->rb_bar);
+    } else gtk_widget_hide(a->rb_bar);
+    if (a->cat == CAT_UPD && !a->fail) set_status(a, sum);
+    g_free(sum);
+    upd_buttons(a);
+}
+
+/* ---- checking: the commands run in parallel; the last one to answer finishes the job ---- */
+enum { Q_FPU, Q_FPS, Q_FULL, Q_SAFE, Q_MANUAL, Q_PROT, Q_KERN, Q_N };
+typedef struct { App *a; guint gen; int pending; char *out[Q_N]; gboolean ok[Q_N]; } Check;
+typedef struct { Check *c; int which; } Q;
+
+static void chk_free(Check *c) { for (int i = 0; i < Q_N; i++) g_free(c->out[i]); g_free(c); }
+
+static void chk_finish(Check *c) {
+    App *a = c->a;
+    if (c->gen != a->upd_gen) { chk_free(c); return; }       /* a newer check replaced this one */
+    a->checking = FALSE;
+    struct utsname un; uname(&un);
+
+    g_ptr_array_set_size(a->fp_upd, 0);
+    a->fp_err = FALSE;
+    if (a->has_fp && (c->out[Q_FPU] || c->out[Q_FPS])) {
+        static const char *const scope[] = {"user", "system"};
+        for (int i = 0; i < 2; i++) {
+            GPtrArray *u = fp_parse(c->out[Q_FPU + i] ? c->out[Q_FPU + i] : "", scope[i], a->inst[SRC_FLATPAK]);
+            for (guint k = 0; k < u->len; k++) g_ptr_array_add(a->fp_upd, u->pdata[k]);
+            g_ptr_array_set_free_func(u, NULL); g_ptr_array_unref(u);   /* the entries now belong to a->fp_upd */
+        }
+        a->fp_err = !c->ok[Q_FPU] && !c->ok[Q_FPS];                   /* one installation failing is normal (no system one) */
+        if (a->fp_err) log_append(a, c->out[Q_FPU] ? c->out[Q_FPU] : "flatpak remote-ls failed");
+        g_ptr_array_sort(a->fp_upd, cmp_fpupd);
+    }
+
+    plan_free(a->plan); a->plan = NULL;
+    g_free(a->plan_sig); a->plan_sig = NULL;
+    g_free(a->note_text); a->note_text = NULL;
+    a->mode = UM_NONE; a->note = UN_NONE;
+    if (a->has_apt) {
+        AptPlan *full = plan_parse(c->out[Q_FULL] ? c->out[Q_FULL] : "", c->ok[Q_FULL]);
+        AptPlan *safe = plan_parse(c->out[Q_SAFE] ? c->out[Q_SAFE] : "", c->ok[Q_SAFE]);
+        GHashTable *prot = prot_set_parse(c->out[Q_PROT] ? c->out[Q_PROT] : "");
+        GHashTable *manual = name_set_parse(c->out[Q_MANUAL] ? c->out[Q_MANUAL] : "");
+        plan_classify(full, prot, manual, a->prot_extra, un.release);
+        plan_classify(safe, prot, manual, a->prot_extra, un.release);
+        a->mode = choose_plan(full, safe, a->never_remove, low_disk_space(), &a->note);
+        if (a->note == UN_PROTECTED) a->note_text = protected_names(full);
+        else if (a->note == UN_TOO_MANY) a->note_text = g_strdup_printf("%u", full->remv->len);
+        else if (a->note == UN_FULL_FAILED || a->note == UN_SAFE_FAILED) {
+            const char *e = a->note == UN_SAFE_FAILED ? safe->err : full->err ? full->err : safe->err;
+            a->note_text = g_strdup(e ? e : _("see the log for details"));
+            if (!e) log_append(a, c->out[Q_FULL] ? c->out[Q_FULL] : "");
+        }
+        AptPlan *keep = a->mode == UM_FULL ? full : a->mode == UM_SAFE ? safe : NULL;
+        if (keep != full) plan_free(full);
+        if (keep != safe) plan_free(safe);
+        a->plan = keep;
+        if (a->plan) {
+            g_ptr_array_sort(a->plan->inst, cmp_aptpkg); g_ptr_array_sort(a->plan->remv, cmp_aptrm);
+            g_ptr_array_sort(a->plan->kept, cmp_str);
+            a->plan_sig = plan_signature(a->plan);
+        }
+        g_hash_table_destroy(prot); g_hash_table_destroy(manual);
+    }
+
+    g_free(a->reboot_msg); a->reboot_msg = reboot_text(c->out[Q_KERN], un.release);
+    if (!a->reboot_msg) a->reboot_dismissed = FALSE;
+    upd_render(a);
+    chk_free(c);
+}
+
+static void on_chk_out(App *a, gboolean ok, const char *out, gpointer u) {
+    Q *q = u; Check *c = q->c; int w = q->which; g_free(q);
+    busy_add(a, -1);
+    g_free(c->out[w]); c->out[w] = g_strdup(out); c->ok[w] = ok;
+    if (--c->pending == 0) chk_finish(c);
+}
+
+static void chk_run(Check *c, int which, const char *const *argv) {
+    Q *q = g_new0(Q, 1); q->c = c; q->which = which;
+    c->pending++;                                    /* counted before the spawn: a failed spawn answers at once */
+    run_ex(c->a, argv, on_chk_out, q, TRUE);
+}
+
+static void start_check(App *a) {
+    static const char *const fpu[] = {"flatpak", "remote-ls", "--updates", "--user", "--columns=application,branch,origin,download-size,name", NULL};
+    static const char *const fps[] = {"flatpak", "remote-ls", "--updates", "--system", "--columns=application,branch,origin,download-size,name", NULL};
+    static const char *const full[] = {"apt-get", "-q", "-s", "full-upgrade", NULL};
+    static const char *const safe[] = {"apt-get", "-q", "-s", "upgrade", NULL};
+    static const char *const man[] = {"apt-mark", "showmanual", NULL};
+    static const char *const prot[] = {"dpkg-query", "-W", "-f=${Package}\t${Essential}\t${Priority}\t${Protected}\n", NULL};
+    static const char *const kern[] = {"dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\n", "linux-image-*", NULL};
+    Check *c = g_new0(Check, 1); c->a = a; c->gen = ++a->upd_gen; c->pending = 1;   /* the extra 1 is released below */
+    a->checking = TRUE;
+    char **sp = enabled_remotes(a); gboolean fp_any = a->has_fp && sp[0]; g_strfreev(sp);
+    if (fp_any) { chk_run(c, Q_FPU, fpu); chk_run(c, Q_FPS, fps); }
+    if (a->has_apt) {
+        chk_run(c, Q_FULL, full); chk_run(c, Q_SAFE, safe); chk_run(c, Q_MANUAL, man);
+        chk_run(c, Q_PROT, prot); chk_run(c, Q_KERN, kern);
+    }
+    upd_render(a);
+    if (--c->pending == 0) chk_finish(c);
+}
+
+/* ---- review dialog ---- */
+static gboolean confirm_updates(App *a, gboolean deb, gboolean fp) {
+    AptPlan *p = deb ? a->plan : NULL;
+    GString *body = g_string_new(NULL), *warn = g_string_new(NULL);
+    if (p) {
+        guint up = 0, nw = 0;
+        for (guint i = 0; i < p->inst->len; i++) { if (((AptPkg *)p->inst->pdata[i])->from) up++; else nw++; }
+        g_string_append_printf(body, _("Debian: %u to upgrade, %u new, %u to remove"), up, nw, p->remv->len);
+        g_string_append_c(body, '\n');
+        for (int pass = 0; pass < 2; pass++) {
+            gboolean head = FALSE;
+            for (guint i = 0; i < p->inst->len; i++) {
+                AptPkg *x = p->inst->pdata[i];
+                if ((x->from != NULL) != (pass == 0)) continue;
+                if (!head) { g_string_append_printf(body, "\n%s:\n", pass ? _("New") : _("Upgrade")); head = TRUE; }
+                if (x->from) g_string_append_printf(body, "  %s  %s → %s\n", x->name, x->from, x->to ? x->to : "?");
+                else g_string_append_printf(body, "  %s  → %s\n", x->name, x->to ? x->to : "?");
+            }
+        }
+        if (p->remv->len) {
+            g_string_append_printf(body, "\n%s:\n", _("Remove"));
+            for (guint i = 0; i < p->remv->len; i++) {
+                AptRm *r = p->remv->pdata[i];
+                g_string_append_printf(body, "  %s%s\n", r->name, r->risk == RM_MANUAL ? "  ⚠" : "");
+            }
+        }
+        if (p->kept->len) {
+            g_string_append_printf(body, "\n%s:\n ", _("Held back"));
+            for (guint i = 0; i < p->kept->len && i < 60; i++) g_string_append_printf(body, " %s", (char *)p->kept->pdata[i]);
+            g_string_append_c(body, '\n');
+        }
+        if (p->remv->len) {
+            g_string_append_printf(warn, "⚠ %s\n", _("Packages will be removed. Review the list carefully."));
+            if (p->n_manual) g_string_append_printf(warn, "⚠ %s\n", _("Some of them were installed by you."));
+        }
+        if (a->mode == UM_SAFE) g_string_append_printf(warn, "• %s\n", _("Safe mode: nothing will be removed."));
+        GPtrArray *trig = reboot_triggers(p);       /* (not named "tr": that is the translation function) */
+        if (trig->len) {
+            GString *n = g_string_new(NULL);
+            for (guint i = 0; i < trig->len && i < 4; i++) { if (n->len) g_string_append(n, ", "); g_string_append(n, trig->pdata[i]); }
+            if (trig->len > 4) g_string_append_printf(n, " (+%u)", trig->len - 4);
+            g_string_append(warn, "⚠ ");
+            g_string_append_printf(warn, _("This update includes %s. A restart will probably be needed afterwards."), n->str);
+            g_string_append_c(warn, '\n'); g_string_free(n, TRUE);
+        }
+        g_ptr_array_unref(trig);
+    }
+    if (fp) {
+        if (body->len) g_string_append_c(body, '\n');
+        g_string_append_printf(body, _("Flatpak: %u updates"), a->fp_upd->len);
+        g_string_append_c(body, '\n');
+        for (guint i = 0; i < a->fp_upd->len; i++) {
+            FpUpd *f = a->fp_upd->pdata[i];
+            g_string_append_printf(body, "  %s  %s  %s  %s\n", f->name, f->branch, f->remote, f->size);
+        }
+    }
+    gboolean risky = p && p->remv->len;
+    GtkWidget *d = gtk_dialog_new_with_buttons(_("Review updates"), GTK_WINDOW(a->win), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        _("Cancel"), GTK_RESPONSE_CANCEL, risky ? _("Update anyway") : _("Update"), GTK_RESPONSE_OK, NULL);
+    gtk_window_set_default_size(GTK_WINDOW(d), 640, 520);
+    gtk_container_set_border_width(GTK_CONTAINER(d), 10);
+    GtkWidget *box = gtk_dialog_get_content_area(GTK_DIALOG(d));
+    gtk_box_set_spacing(GTK_BOX(box), 8);
+    GtkWidget *intro = gtk_label_new(_("Review what will change before continuing."));
+    gtk_label_set_xalign(GTK_LABEL(intro), 0);
+    gtk_box_pack_start(GTK_BOX(box), intro, FALSE, FALSE, 0);
+    GtkWidget *tv = gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(tv), FALSE);
+    gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(tv), FALSE);
+    gtk_text_view_set_monospace(GTK_TEXT_VIEW(tv), TRUE);
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv)), body->str, -1);
+    gtk_box_pack_start(GTK_BOX(box), scrolled(tv, GTK_POLICY_AUTOMATIC), TRUE, TRUE, 0);
+    if (warn->len) {
+        GtkWidget *wl = gtk_label_new(warn->str);
+        gtk_label_set_xalign(GTK_LABEL(wl), 0); gtk_label_set_line_wrap(GTK_LABEL(wl), TRUE);
+        gtk_box_pack_start(GTK_BOX(box), wl, FALSE, FALSE, 0);
+    }
+    gtk_dialog_set_default_response(GTK_DIALOG(d), risky ? GTK_RESPONSE_CANCEL : GTK_RESPONSE_OK);
+    gtk_widget_show_all(d);
+    gboolean ok = gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_OK;
+    gtk_widget_destroy(d);
+    g_string_free(body, TRUE); g_string_free(warn, TRUE);
+    return ok;
+}
+
+/* ---- applying: verify -> apt (pkexec) -> flatpak.  Everything the steps need is copied into Apply before the
+   dialog opens, because a new check may replace a->plan while the dialog is on screen. ---- */
+typedef struct { App *a; gboolean deb, fp, no_removals; UpdMode mode; char *sig; } Apply;
+static void apply_free(Apply *ap) { g_free(ap->sig); g_free(ap); }
+
+static void upd_finish(Apply *ap, gboolean ok) {
+    App *a = ap->a;
+    log_append(a, ok ? _("== Done ==") : _("== Failed =="));
+    if (!ok) gtk_expander_set_expanded(GTK_EXPANDER(a->exp), TRUE);
+    a->fail = !ok && !a->show_log;
+    a->acting = FALSE; a->reboot_dismissed = FALSE;
+    if (a->fail) set_status(a, _("Operation failed. Enable the log in Settings for details."));
+    refresh_installed(a); load_catalog(a, SRC_APT);
+    if (ap->fp) load_catalog(a, SRC_FLATPAK);
+    start_check(a);                                  /* what is left, and whether a restart is now needed */
+    refresh_btn(a);
+    apply_free(ap);
+}
+
+static void on_fp_done(App *a, gboolean ok, const char *out, gpointer u) {
+    busy_add(a, -1); log_append(a, out);
+    upd_finish(u, ok);
+}
+
+static void fp_step(Apply *ap) {
+    static const char *const v[] = {"flatpak", "update", "--noninteractive", "-y", NULL};
+    set_status(ap->a, _("Updating Flatpak apps…"));
+    run(ap->a, v, on_fp_done, ap);
+}
+
+static void on_apt_done(App *a, gboolean ok, const char *out, gpointer u) {
+    Apply *ap = u; busy_add(a, -1); log_append(a, out);
+    if (!ok) { upd_finish(ap, FALSE); return; }      /* stop here: nothing else is touched after a failure */
+    if (ap->fp) fp_step(ap); else upd_finish(ap, TRUE);
+}
+
+static void apt_step(Apply *ap) {
+    App *a = ap->a;
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free);
+    const char *head[] = {"pkexec", "env", UPD_ENV[0], UPD_ENV[1], UPD_ENV[2], "apt-get", "-y",
+                          "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", NULL};
+    for (int i = 0; head[i]; i++) g_ptr_array_add(v, g_strdup(head[i]));
+    if (ap->no_removals) g_ptr_array_add(v, g_strdup("--no-remove"));   /* apt aborts if a removal shows up anyway */
+    g_ptr_array_add(v, g_strdup(ap->mode == UM_FULL ? "full-upgrade" : "upgrade"));
+    g_ptr_array_add(v, NULL);
+    set_status(a, _("Updating Debian packages…"));
+    run(a, (const char *const *)v->pdata, on_apt_done, ap);              /* argv is copied at spawn */
+    g_ptr_array_unref(v);
+}
+
+static void on_verify(App *a, gboolean ok, const char *out, gpointer u) {
+    Apply *ap = u; busy_add(a, -1);
+    AptPlan *now = plan_parse(out, ok); char *sig = plan_signature(now);
+    gboolean same = now->ok && !strcmp(sig, ap->sig);
+    g_free(sig); plan_free(now);
+    if (!same) {
+        log_append(a, _("The package state changed since the check. Nothing was changed; review the new list."));
+        set_status(a, _("The package state changed since the check. Nothing was changed; review the new list."));
+        a->fail = TRUE;                              /* keeps this message on screen until the user acts */
+        a->acting = FALSE; refresh_btn(a); start_check(a); apply_free(ap);
+        return;
+    }
+    apt_step(ap);
+}
+
+static void verify_step(Apply *ap) {
+    static const char *const full[] = {"apt-get", "-q", "-s", "full-upgrade", NULL};
+    static const char *const safe[] = {"apt-get", "-q", "-s", "upgrade", NULL};
+    set_status(ap->a, _("Verifying the update plan…"));
+    run_ex(ap->a, ap->mode == UM_FULL ? full : safe, on_verify, ap, TRUE);
+}
+
+static void on_upd_apply(GtkButton *b, App *a) {
+    if (a->acting || a->checking) return;
+    a->fail = FALSE;
+    AptPlan *p = (a->mode == UM_FULL || a->mode == UM_SAFE) ? a->plan : NULL;
+    gboolean deb = p && (p->inst->len || p->remv->len) && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->chk_deb));
+    gboolean fp = a->fp_upd->len && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->chk_fp));
+    if (!deb && !fp) return;
+    Apply *ap = g_new0(Apply, 1);
+    ap->a = a; ap->deb = deb; ap->fp = fp; ap->mode = a->mode;
+    ap->sig = deb ? g_strdup(a->plan_sig) : NULL;
+    ap->no_removals = !deb || !p->remv->len;
+    if (!confirm_updates(a, deb, fp)) { apply_free(ap); return; }
+    a->acting = TRUE; upd_buttons(a);
+    if (deb) verify_step(ap); else fp_step(ap);
+}
+
+static void on_upd_toggle(GtkToggleButton *t, App *a) { upd_buttons(a); }
+static void on_upd_check(GtkButton *b, App *a) { a->fail = FALSE; start_check(a); }
+static void on_upd_lists(GtkButton *b, App *a) { act_apt_update(NULL, NULL, a); }
+static void on_rb_response(GtkInfoBar *bar, int resp, App *a) { a->reboot_dismissed = TRUE; gtk_widget_hide(GTK_WIDGET(bar)); }
+
+static GtkWidget *build_reboot_bar(App *a) {
+    a->rb_bar = gtk_info_bar_new();
+    gtk_info_bar_set_message_type(GTK_INFO_BAR(a->rb_bar), GTK_MESSAGE_WARNING);
+    gtk_info_bar_set_show_close_button(GTK_INFO_BAR(a->rb_bar), TRUE);
+    a->rb_lbl = gtk_label_new(NULL);
+    gtk_label_set_xalign(GTK_LABEL(a->rb_lbl), 0); gtk_label_set_line_wrap(GTK_LABEL(a->rb_lbl), TRUE);
+    gtk_container_add(GTK_CONTAINER(gtk_info_bar_get_content_area(GTK_INFO_BAR(a->rb_bar))), a->rb_lbl);
+    g_signal_connect(a->rb_bar, "response", G_CALLBACK(on_rb_response), a);
+    gtk_widget_show_all(a->rb_bar);
+    gtk_widget_set_no_show_all(a->rb_bar, TRUE);     /* shown only when a restart is needed */
+    gtk_widget_hide(a->rb_bar);
+    return a->rb_bar;
+}
+
+static GtkWidget *build_updates_page(App *a) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(box), 6);
+    a->upd_sum = gtk_label_new(NULL); gtk_label_set_xalign(GTK_LABEL(a->upd_sum), 0);
+    a->upd_note = gtk_label_new(NULL);
+    gtk_label_set_xalign(GTK_LABEL(a->upd_note), 0); gtk_label_set_line_wrap(GTK_LABEL(a->upd_note), TRUE);
+    gtk_widget_set_no_show_all(a->upd_note, TRUE);
+    gtk_box_pack_start(GTK_BOX(box), a->upd_sum, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), a->upd_note, FALSE, FALSE, 0);
+
+    GtkWidget *tg = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
+    a->chk_deb = gtk_check_button_new_with_label("Debian"); a->chk_fp = gtk_check_button_new_with_label("Flatpak");
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(a->chk_deb), TRUE);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(a->chk_fp), TRUE);
+    gtk_box_pack_start(GTK_BOX(tg), a->chk_deb, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(tg), a->chk_fp, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), tg, FALSE, FALSE, 0);
+
+    a->ustore = gtk_list_store_new(5, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING);
+    GtkWidget *t = gtk_tree_view_new_with_model(GTK_TREE_MODEL(a->ustore));
+    const char *titles[] = {_("Package"), _("Change"), _("Action"), _("Source"), _("Size")};
+    for (int i = 0; i < 5; i++) {
+        GtkCellRenderer *r = gtk_cell_renderer_text_new();
+        if (i == 0) g_object_set(r, "ellipsize", PANGO_ELLIPSIZE_END, NULL);
+        gtk_tree_view_insert_column_with_attributes(GTK_TREE_VIEW(t), -1, titles[i], r, "text", i, NULL);
+    }
+    gtk_tree_view_column_set_expand(gtk_tree_view_get_column(GTK_TREE_VIEW(t), 0), TRUE);
+    gtk_box_pack_start(GTK_BOX(box), scrolled(t, GTK_POLICY_AUTOMATIC), TRUE, TRUE, 0);
+
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    a->upd_chk_btn = gtk_button_new_with_label(_("Check for updates"));
+    a->upd_lists_btn = gtk_button_new_with_label(_("Update package lists"));
+    a->upd_btn = gtk_button_new_with_label(_("Update"));
+    gtk_widget_set_size_request(a->upd_btn, 110, -1);
+    gtk_box_pack_start(GTK_BOX(row), a->upd_chk_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), a->upd_lists_btn, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(row), a->upd_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), row, FALSE, FALSE, 0);
+
+    g_signal_connect(a->chk_deb, "toggled", G_CALLBACK(on_upd_toggle), a);
+    g_signal_connect(a->chk_fp, "toggled", G_CALLBACK(on_upd_toggle), a);
+    g_signal_connect(a->upd_chk_btn, "clicked", G_CALLBACK(on_upd_check), a);
+    g_signal_connect(a->upd_lists_btn, "clicked", G_CALLBACK(on_upd_lists), a);
+    g_signal_connect(a->upd_btn, "clicked", G_CALLBACK(on_upd_apply), a);
+    return box;
+}
+
 /* ---------- search and navigation ---------- */
 static void on_extra(App *a, gboolean ok, const char *out, gpointer u) {
     busy_add(a, -1);
@@ -904,6 +1765,11 @@ static void search_extra(App *a, const char *q) {
 
 static void on_search(GtkWidget *w, App *a) {
     const char *q = gtk_entry_get_text(GTK_ENTRY(a->entry));
+    if (a->cat == CAT_UPD) {                        /* searching only makes sense on the app list: go back to it */
+        GtkTreePath *p0 = gtk_tree_path_new_first();
+        gtk_tree_selection_select_path(gtk_tree_view_get_selection(GTK_TREE_VIEW(a->cats_tree)), p0);
+        gtk_tree_path_free(p0);                     /* on_cat() switches the page and rebuilds the list */
+    }
     a->gen++;
     gtk_list_store_clear(a->store);                 /* extra entries are about to be freed */
     g_ptr_array_set_size(a->extra, 0);
@@ -919,7 +1785,10 @@ static void on_cat(GtkTreeSelection *s, App *a) {
     if (!gtk_tree_selection_get_selected(s, &m, &it)) return;
     GtkTreePath *p = gtk_tree_model_get_path(m, &it);
     a->cat = gtk_tree_path_get_indices(p)[0]; gtk_tree_path_free(p);
-    rebuild(a);
+    gboolean upd = a->cat == CAT_UPD;
+    gtk_stack_set_visible_child_name(GTK_STACK(a->stack), upd ? "updates" : "apps");
+    gtk_widget_set_visible(a->btn, !upd);           /* Install/Remove belongs to the app list */
+    if (upd) upd_render(a); else rebuild(a);
 }
 
 /* closing mid-operation would close the pipes of apt/dpkg, which could interrupt them half way */
@@ -973,6 +1842,7 @@ static GtkWidget *build_sidebar(void) {
     GtkWidget *sw = scrolled(t, GTK_POLICY_NEVER);
     gtk_widget_set_size_request(sw, 190, -1);
     g_object_set_data(G_OBJECT(sw), "tree", t);
+    g_object_set_data(G_OBJECT(sw), "store", st);
     return sw;
 }
 
@@ -1007,6 +1877,9 @@ static void config_load(App *a) {
     a->show_log = g_key_file_get_boolean(kf, "general", "show_log", NULL);
     g_free(a->lang); a->lang = g_key_file_get_string(kf, "general", "language", NULL);
     if (!a->lang) a->lang = g_strdup("auto");
+    a->never_remove = g_key_file_get_boolean(kf, "updates", "never_remove", NULL);
+    g_strfreev(a->prot_extra);                      /* extra glob patterns that must never be removed, e.g. "my-pkg-*" */
+    a->prot_extra = g_key_file_get_string_list(kf, "updates", "protected", NULL, NULL);
     g_key_file_free(kf); g_free(p);
 }
 
@@ -1015,6 +1888,9 @@ static void config_save(App *a) {
     g_key_file_set_boolean(kf, "general", "setup_done", a->setup_done);
     g_key_file_set_boolean(kf, "general", "show_log", a->show_log);
     g_key_file_set_string(kf, "general", "language", a->lang);
+    g_key_file_set_boolean(kf, "updates", "never_remove", a->never_remove);
+    if (a->prot_extra && *a->prot_extra)            /* written back so that saving never drops the user's patterns */
+        g_key_file_set_string_list(kf, "updates", "protected", (const char *const *)a->prot_extra, g_strv_length(a->prot_extra));
     g_mkdir_with_parents(dir, 0755); g_key_file_save_to_file(kf, p, NULL);
     g_free(dir); g_free(p); g_key_file_free(kf);
 }
@@ -1022,8 +1898,11 @@ static void config_save(App *a) {
 static void start(App *a) {
     refresh_installed(a);
     load_catalog(a, SRC_APT);
-    if (a->has_fp) query_remotes(a);
-    else log_append(a, _("flatpak not found (sudo apt install flatpak): only Debian will be available."));
+    if (a->has_fp) query_remotes(a);                /* its answer starts the first update check */
+    else {
+        log_append(a, _("flatpak not found (sudo apt install flatpak): only Debian will be available."));
+        start_check(a);
+    }
 }
 
 /* Only "Continue" applies the choices. Closing the window with the "X" changes nothing and the
@@ -1097,6 +1976,12 @@ static void on_log_toggle(GtkToggleButton *t, App *a) {
     config_save(a);
 }
 
+static void on_never_toggle(GtkToggleButton *t, App *a) {
+    a->never_remove = gtk_toggle_button_get_active(t);
+    config_save(a);
+    start_check(a);                                 /* the plan to apply depends on this switch */
+}
+
 static void on_prefs_destroy(GtkWidget *w, App *a) {
     a->prefs = a->pf_status = a->pf_btn = a->pf_msg = a->pf_name = a->pf_url = a->pf_list = NULL;
 }
@@ -1166,6 +2051,13 @@ static void act_settings(GSimpleAction *s, GVariant *p, gpointer d) {
     gtk_box_pack_start(GTK_BOX(box), lrow, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), note, FALSE, FALSE, 0);
 
+    gtk_box_pack_start(GTK_BOX(box), heading(_(CAT_NAME[CAT_UPD])), FALSE, FALSE, 0);
+    GtkWidget *nr = gtk_check_button_new_with_label(_("Never remove packages when updating (safe mode)"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(nr), a->never_remove);
+    gtk_widget_set_sensitive(nr, a->has_apt);
+    g_signal_connect(nr, "toggled", G_CALLBACK(on_never_toggle), a);
+    gtk_box_pack_start(GTK_BOX(box), nr, FALSE, FALSE, 0);
+
     g_signal_connect(a->pf_btn, "clicked", G_CALLBACK(on_enable_flathub), a);
     g_signal_connect(addb, "clicked", G_CALLBACK(on_add_remote), a);
     g_signal_connect(del, "clicked", G_CALLBACK(on_del_remote), a);
@@ -1184,6 +2076,8 @@ static void activate(GtkApplication *gapp, gpointer d) {
 
     App *a = g_new0(App, 1);
     a->has_fp = have("flatpak");
+    a->has_apt = have("apt-get");
+    a->fp_upd = g_ptr_array_new_with_free_func(fpupd_free);
     a->all = g_ptr_array_new();
     a->rstore = gtk_list_store_new(5, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_BOOLEAN, G_TYPE_STRING, G_TYPE_STRING);
     a->extra = g_ptr_array_new_with_free_func(entry_free);
@@ -1218,6 +2112,7 @@ static void activate(GtkApplication *gapp, gpointer d) {
     gtk_box_pack_start(GTK_BOX(top), a->combo, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(top), build_menu_button(), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(vb), top, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(vb), build_reboot_bar(a), FALSE, FALSE, 0);   /* restart warning, on every page */
 
     GtkWidget *side = build_sidebar();
     a->store = gtk_list_store_new(1, G_TYPE_POINTER);
@@ -1234,7 +2129,10 @@ static void activate(GtkApplication *gapp, gpointer d) {
 
     GtkWidget *pn = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_paned_pack1(GTK_PANED(pn), side, FALSE, FALSE);
-    gtk_paned_pack2(GTK_PANED(pn), scrolled(a->tree, GTK_POLICY_AUTOMATIC), TRUE, FALSE);
+    a->stack = gtk_stack_new();                     /* "apps": the list; "updates": the Updates page */
+    gtk_stack_add_named(GTK_STACK(a->stack), scrolled(a->tree, GTK_POLICY_AUTOMATIC), "apps");
+    gtk_stack_add_named(GTK_STACK(a->stack), build_updates_page(a), "updates");
+    gtk_paned_pack2(GTK_PANED(pn), a->stack, TRUE, FALSE);
     gtk_box_pack_start(GTK_BOX(vb), pn, TRUE, TRUE, 0);
 
     GtkWidget *bot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -1263,6 +2161,7 @@ static void activate(GtkApplication *gapp, gpointer d) {
     gtk_box_pack_start(GTK_BOX(vb), a->exp, FALSE, FALSE, 0);
 
     GtkWidget *cats = g_object_get_data(G_OBJECT(side), "tree");
+    a->cats_tree = cats; a->side = g_object_get_data(G_OBJECT(side), "store");
     g_signal_connect(a->entry, "search-changed", G_CALLBACK(on_search), a);
     g_signal_connect(a->combo, "changed", G_CALLBACK(on_search), a);
     g_signal_connect(a->btn, "clicked", G_CALLBACK(on_btn), a);

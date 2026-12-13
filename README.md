@@ -1,8 +1,18 @@
-# Xfce-Store (Desenvolvido com auxílio de IA!)
+# xfce-store — Descrição completa dos arquivos
 
-Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.2
+Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.3
 
-## 0. Novidades da versão 1.2
+## 0. Novidades da versão 1.3
+
+- Nova entrada **Atualizações** na barra lateral, com uma página própria que atualiza os pacotes do sistema (Debian) e os apps Flatpak. Detalhes na seção 3.15.
+- Pensada para o **Debian unstable (sid)**, base do Agbara Linux: nada é aplicado às cegas. O plano vem de uma simulação (`apt-get -s`), é mostrado numa janela de revisão e é conferido de novo imediatamente antes de ser aplicado.
+- **Proteções contra remoções perigosas:** se a atualização completa removeria um pacote protegido (desktop, login, boot, kernel em uso, ferramentas de pacote, a própria loja, `agbara-*`) ou pacotes demais, ela é bloqueada e só a atualização segura (`apt-get upgrade`, que nunca remove nada) é oferecida. As remoções que sobram são listadas, os pacotes instalados por você são marcados e é preciso confirmar.
+- **Modo seguro** opcional nas Configurações: nunca remover pacotes ao atualizar.
+- **Aviso de reinício** numa barra amarela no topo da janela, quando o sistema pede (`/run/reboot-required`) ou quando há um kernel instalado mais novo que o que está rodando. A revisão também avisa de antemão se a atualização inclui kernel, `libc6`, `systemd`, `dbus` ou microcode.
+- Novas chaves no `config.ini` (grupo `[updates]`), incluindo uma lista própria de pacotes protegidos.
+- A versão do cache em disco passou para `v4` (o cache antigo é refeito sozinho).
+
+## 0.1 Novidades da versão 1.2
 
 - Uma segunda execução da loja apenas traz a janela existente para a frente, em vez de abrir outra.
 - Fechar a configuração inicial pelo "X" não ativa mais o Flathub nem grava nada: só o botão **Continuar** aplica as escolhas.
@@ -21,6 +31,8 @@ O **xfce-store** é uma loja de aplicativos gráfica para Debian e derivados (Xu
 
 - apps **Flatpak** de qualquer repositório configurado (Flathub e outros), nos escopos de usuário e de sistema;
 - aplicativos gráficos dos **repositórios Debian (apt)**.
+
+Além de instalar e remover, a loja tem uma área de **Atualizações** para o sistema e para os Flatpaks, com salvaguardas pensadas para quem acompanha o Debian unstable (seção 3.15).
 
 O projeto tem três arquivos:
 
@@ -60,12 +72,12 @@ O arquivo é organizado em blocos, nesta ordem:
 3. **Categorias**.
 4. **Cache em disco**.
 5. **Catálogo Flatpak** (lido em uma thread de trabalho).
-6. **Catálogo Debian** (lido em outra thread): AppStream DEP-11 e Debtags.
+6. **Catálogo Debian** (lido em outra thread): AppStream DEP-11 e Debtags. Em seguida vem o bloco **lógica de atualizações**, entre os marcadores `BEGIN updates logic` e `END updates logic`: é código puro (só GLib, sem interface) que interpreta a simulação do apt, classifica as remoções, escolhe o plano e detecta a necessidade de reinício. Foi feito assim para poder ser testado isoladamente.
 7. **Estado da aplicação e utilitários** (estrutura `App`, execução de comandos, barra de progresso, log).
 8. **Lista de apps** (ícones, texto, filtros).
 9. **Carregamento de dados** (catálogos, apps instalados, repositórios Flatpak).
 10. **Instalar, remover e atualizar**.
-11. **Ações do menu**.
+11. **Ações do menu** e, logo depois, o módulo de **Atualizações** (verificação, janela de revisão, aplicação em etapas, página e aviso de reinício).
 12. **Busca e navegação**.
 13. **Configuração, configuração inicial e janela de Configurações**.
 14. **Interface** e a função `main`.
@@ -96,7 +108,7 @@ Os ícones do Debian vêm do cache AppStream do sistema (`/var/lib/swcatalog/ico
 
 ### 3.3 Cache em disco
 
-Os catálogos ficam em `~/.cache/xfce-store/` (`flathub.tsv` e `apt.tsv`), em texto separado por tabulações. A primeira linha é `v3<TAB><chave>` e cada linha seguinte tem as colunas nome, id, descrição, ícone, repositório e categorias. Caches de versões anteriores (`v2`) são ignorados e reconstruídos.
+Os catálogos ficam em `~/.cache/xfce-store/` (`flathub.tsv` e `apt.tsv`), em texto separado por tabulações. A primeira linha é `v4<TAB><chave>` e cada linha seguinte tem as colunas nome, id, descrição, ícone, repositório e categorias. Caches de versões anteriores (`v2` e `v3`) são ignorados e reconstruídos. A versão subiu para `v4` porque a entrada "Atualizações" mudou a posição dos bits das categorias.
 
 A chave decide quando o cache vale:
 
@@ -107,9 +119,9 @@ Se a chave não bate, o catálogo é reconstruído e o cache é regravado. Depoi
 
 ### 3.4 Categorias
 
-São 11 entradas na barra lateral: Todos os apps, Instalados, Internet, Multimídia, Escritório, Gráficos, Jogos, Desenvolvimento, Educação e Ciência, Utilitários e Sistema. Cada uma usa um ícone simbólico; se o tema não tiver a versão simbólica, o app usa o ícone normal.
+São 12 entradas na barra lateral: Todos os apps, Instalados, Atualizações, Internet, Multimídia, Escritório, Gráficos, Jogos, Desenvolvimento, Educação e Ciência, Utilitários e Sistema. Cada uma usa um ícone simbólico; se o tema não tiver a versão simbólica, o app usa o ícone normal.
 
-Cada app guarda suas categorias em uma máscara de bits. As categorias do freedesktop (`Network`, `AudioVideo`, `Game` etc.) são convertidas para essas 9 categorias temáticas; "Todos os apps" e "Instalados" são filtros especiais. Para pacotes que só têm a seção do Debian, a tabela de seções cobre jogos, gráficos, som e vídeo, rede, escritório, desenvolvimento (incluindo linguagens), ciência e educação e administração; seções como `x11`, `gnome`, `kde`, `xfce` e `editors` ficam em Utilitários de propósito. "Instalados" mostra apenas apps que existem no catálogo e estão instalados, então pacotes Debian sem interface gráfica não aparecem ali.
+Cada app guarda suas categorias em uma máscara de bits. As categorias do freedesktop (`Network`, `AudioVideo`, `Game` etc.) são convertidas para essas 9 categorias temáticas; "Todos os apps" e "Instalados" são filtros especiais, e "Atualizações" abre a página descrita na seção 3.15 (no lugar da lista de apps; o botão Instalar/Remover some enquanto ela está aberta, e digitar na busca volta para "Todos os apps"). Quando há atualizações, o rótulo mostra o total, por exemplo "Atualizações (12)". Para pacotes que só têm a seção do Debian, a tabela de seções cobre jogos, gráficos, som e vídeo, rede, escritório, desenvolvimento (incluindo linguagens), ciência e educação e administração; seções como `x11`, `gnome`, `kde`, `xfce` e `editors` ficam em Utilitários de propósito. "Instalados" mostra apenas apps que existem no catálogo e estão instalados, então pacotes Debian sem interface gráfica não aparecem ali.
 
 ### 3.5 Lista, filtros e desempenho
 
@@ -164,6 +176,7 @@ O Flathub **não é adicionado automaticamente**. Ele só é ativado quando o us
 - **Centro:** lista de apps com ícone de 40 px, nome em negrito, descrição, fonte (Flathub, nome do repositório ou Debian) e status.
 - **Barra inferior:** informações do app selecionado (nome, fonte e id), barra de progresso (visível só quando algo está rodando) e o botão Instalar/Remover.
 - **Log:** área expansível "Detalhes (log)", que pode ser ocultada nas Configurações.
+- **Aviso de reinício:** barra amarela logo abaixo da barra superior, visível em qualquer página quando é preciso reiniciar. Fechá-la pelo "X" a esconde até a próxima operação de atualização.
 
 O visual usa apenas widgets GTK padrão, sem cores ou temas próprios, e por isso acompanha o tema do XFCE. A loja é de instância única: abrir de novo apenas traz a janela existente para a frente.
 
@@ -173,11 +186,12 @@ O visual usa apenas widgets GTK padrão, sem cores ou temas próprios, e por iss
 
 ### 3.10 Janela de Configurações
 
-É uma janela separada, ligada à janela principal, com três áreas:
+É uma janela separada, ligada à janela principal, com quatro áreas:
 
 1. **Flathub:** mostra se ele está ativado e, se não estiver, oferece o botão para ativá-lo.
 2. **Repositórios Flatpak:** tabela com nome, URL e tipo (Usuário ou Sistema). É possível adicionar um repositório informando nome e URL de um arquivo `.flatpakrepo` (sempre no escopo do usuário) e remover o repositório selecionado, no escopo correto. Uma linha de mensagem mostra o resultado de cada operação. Remover um repositório que ainda tem apps instalados pode falhar, e o motivo aparece nessa linha.
 3. **Interface:** a opção "Mostrar a área de logs na tela inicial" (aplicada na hora) e o seletor de **Idioma** (Automático, English ou Português (Brasil)).
+4. **Atualizações:** a opção "Nunca remover pacotes ao atualizar (modo seguro)", aplicada na hora (a loja verifica as atualizações de novo). Fica desativada se o `apt-get` não existir.
 
 Sem o flatpak instalado, a área de repositórios fica desativada com um aviso.
 
@@ -189,13 +203,15 @@ Só o botão **Continuar** aplica e grava as escolhas (e marca `setup_done`). Fe
 
 ### 3.12 Arquivo de configuração
 
-Fica em `~/.config/xfce-store/config.ini`, no grupo `[general]`:
+Fica em `~/.config/xfce-store/config.ini`, nos grupos `[general]` e `[updates]`:
 
 | Chave | Significado |
 | --- | --- |
 | `setup_done` | `true` depois que a configuração inicial foi concluída com **Continuar**. |
 | `show_log` | Mostra ou oculta a área de logs na janela principal. |
 | `language` | `auto`, `en` ou `pt`. |
+| `[updates]` `never_remove` | `true` liga o modo seguro: as atualizações Debian usam só `apt-get upgrade`, que nunca remove pacotes. |
+| `[updates]` `protected` | Lista, separada por `;`, de padrões de nomes de pacotes que nunca podem ser removidos por uma atualização, além dos que já vêm embutidos. Aceita `*` e `?`. Exemplo: `protected=meu-pacote;minha-suite-*;`. A loja não apaga essa lista ao regravar o arquivo. |
 
 ### 3.13 Idiomas
 
@@ -209,17 +225,50 @@ Os textos do próprio GTK (por exemplo, os botões do diálogo "Sobre") continua
 - Os catálogos são lidos por tarefas (`GTask`) em threads de trabalho. Elas só mexem em dados locais e devolvem o resultado à thread principal. Cada carga recebe um número de geração; resultados de cargas superadas são descartados.
 - Os comandos externos rodam como subprocessos assíncronos (`GSubprocess`, criados por um `GSubprocessLauncher`) e chamam uma função de retorno quando terminam. Os que têm a saída interpretada usam `LC_ALL=C`.
 - Um contador de ocupação controla a barra de progresso, que só aparece enquanto há trabalho em andamento.
+- A verificação de atualizações dispara vários comandos em paralelo (simulações do apt, consulta de pacotes instalados à mão e protegidos, kernels instalados, `flatpak remote-ls`). O último a responder conclui a tarefa. Cada verificação recebe um número de geração, e o resultado de uma verificação já substituída por outra mais nova é descartado.
 - A aplicação usa o ID `io.github.xfcestore.Store`. Troque-o por um ID sob um domínio ou conta que você controle (em `APP_ID`, no `.c`, e no nome do `.desktop`, junto com a variável `APPID` do `Makefile`).
 
-### 3.15 Limitações conhecidas
+### 3.15 Atualizações (Debian sid + Flatpak)
 
+**Página.** Ao escolher "Atualizações" na barra lateral aparecem um resumo, o aviso de situação, a lista do que será atualizado (com duas caixas para incluir ou não o sistema e os Flatpaks) e os botões **Atualizar**, **Verificar atualizações** e **Atualizar lista de pacotes**. A loja verifica sozinha ao abrir, depois de recarregar os repositórios e depois de um `apt-get update` bem-sucedido. A verificação é sempre uma simulação e não altera nada.
+
+**Como o plano Debian é calculado.**
+
+1. `apt-get -q -s full-upgrade` (simulação, sem privilégios, `LC_ALL=C`) mostra o que uma atualização completa faria: instalar, atualizar e **remover**.
+2. `apt-get -q -s upgrade` mostra a alternativa conservadora, que nunca remove nem instala pacotes novos; o que ela não consegue atualizar aparece como "mantido" (held back).
+3. A loja escolhe o modo:
+   - **Completo** (`full-upgrade`), se nada protegido seria removido e as remoções são no máximo 25;
+   - **Seguro** (`upgrade`), se o modo seguro está ligado, se uma remoção protegida foi detectada ou se há remoções demais; a loja explica o motivo e lista os pacotes mantidos;
+   - **Erro**, se nem a alternativa segura puder ser calculada. Nesse caso as atualizações Debian ficam desativadas (as Flatpak continuam disponíveis).
+
+**O que conta como protegido.** Pacotes `Essential: yes`, `Protected: yes`, com prioridade `required`, os da lista embutida (por exemplo `libc6`, `systemd`, `dpkg`, `apt`, `grub*`, `shim*`, `xfce4`, `xorg`, `network-manager`, `pkexec`, `polkitd`, `sudo`, `flatpak`), o **kernel em execução**, o metapacote `linux-image-<flavor>`, `agbara-*`, `xfce-store*` e qualquer padrão que você acrescentar em `[updates] protected`.
+
+**Janela de revisão.** Ao clicar em Atualizar, a loja mostra tudo o que vai acontecer: pacotes Debian a atualizar e a instalar, **remoções** (com marca para os pacotes que você mesmo instalou, segundo `apt-mark showmanual`), pacotes mantidos, apps Flatpak (com repositório, escopo e tamanho de download), um aviso antecipado de reinício (kernel, `libc6`, `systemd`, `dbus`, microcode) e falta de espaço em disco (menos de 1 GiB livre bloqueia a parte Debian). Se houver remoções, o botão passa a ser "Atualizar mesmo assim" e o foco padrão fica em **Cancelar**.
+
+**Aplicação.**
+
+1. A simulação é repetida e sua assinatura (SHA256) é comparada com a que você viu. Se mudou (por exemplo, outro processo atualizou a lista de pacotes), nada é aplicado e a loja pede nova revisão.
+2. Debian: `pkexec env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none APT_LISTBUGS_FRONTEND=none apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold [--no-remove] full-upgrade|upgrade`. Configurações que você alterou são mantidas (`--force-confold`). No modo seguro entra `--no-remove`.
+3. Flatpak: `flatpak update --noninteractive -y`. O Flatpak não remove apps.
+4. A ordem é Debian primeiro, depois Flatpak. Se a etapa Debian falhar, a loja para e não executa a seguinte.
+5. Ao terminar, a loja verifica tudo de novo e atualiza o aviso de reinício.
+
+**Aviso de reinício.** Aparece numa barra amarela se existir `/run/reboot-required` (com a lista de `/run/reboot-required.pkgs`) ou se houver um `linux-image-<versão>` instalado mais novo que o `uname -r` do mesmo flavor. A loja **não** reinicia o computador: só avisa.
+
+### 3.16 Limitações conhecidas
+
+- **Atualizações:** a simulação do apt 2.8 não informa tamanhos de download, então a parte Debian mostra apenas os pacotes (o apt 3.x do sid atual imprime esses dados e a loja tenta lê-los, mas isso não foi testado com ele). Os tamanhos dos Flatpaks aparecem.
+- A lista Flatpak é reavaliada pelo próprio flatpak no momento da aplicação; ela pode diferir da exibida se os repositórios mudarem nesse meio-tempo.
+- Os frontends do `apt-listbugs` e do `apt-listchanges` são desativados durante a aplicação (não há terminal); se você depende do `apt-listbugs` para evitar pacotes com bugs graves, use também o terminal.
+- O `needrestart` não é usado: serviços que precisam ser reiniciados após uma atualização não são detectados. Não há botão de reinício.
+- A lista de protegidos é heurística; ela reduz o risco, mas não substitui ler a revisão com atenção.
 - Os resumos dos apps Flatpak vêm do catálogo e ficam em inglês; o mesmo vale para os resumos do AppStream do Debian.
 - Pacotes Debian que só aparecem pelo Debtags usam o nome do pacote como título, e a categoria deles é aproximada, pois deriva da seção.
 - Sem o pacote `appstream` (ou fora de Debian e derivados com DEP-11), a lista Debian depende do Debtags, que pode não existir em Ubuntu e Mint.
 - Apps instalados a partir de repositórios Flatpak que não estejam ativos não aparecem na lista de instalados.
 - Instalações Flatpak personalizadas (`flatpak --installations`) não são lidas.
 - A saída dos comandos é mostrada no log quando o comando termina, e não linha a linha.
-- Não há página de detalhes, capturas de tela nem aba de atualizações pendentes.
+- Não há página de detalhes nem capturas de tela.
 - Os repositórios adicionados pela loja são sempre do escopo do usuário.
 - A licença exibida no diálogo "Sobre" é GPL-3.0; ela pode ser trocada em `act_about()`.
 
@@ -327,3 +376,8 @@ Na primeira abertura, responda à configuração inicial com **Continuar**. A pr
 | Catálogo desatualizado | Use `F5` (Recarregar catálogos) ou apague `~/.cache/xfce-store/*.tsv`. |
 | Rever a configuração inicial | Apague `~/.config/xfce-store/config.ini`. |
 | Trocar o idioma | Escolha em Configurações e reabra a loja. |
+| Atualizações Debian desativadas ("não foi possível calcular") | Rode `apt-get -s upgrade` no terminal para ver o erro (lista de pacotes quebrada, `dpkg --configure -a` pendente etc.). |
+| A loja só oferece a atualização segura | Uma atualização completa removeria pacotes protegidos ou muitos pacotes; veja o motivo na página e resolva no terminal (`sudo apt full-upgrade`) depois de ler a lista. |
+| Pacotes "mantidos" | Normal no sid durante transições; tente de novo depois de `Atualizar lista de pacotes` ou use `apt full-upgrade` no terminal. |
+| Quero proteger mais pacotes | Em `~/.config/xfce-store/config.ini`: `[updates]` e `protected=pacote1;prefixo-*;`. |
+| Aviso de reinício não some | Reinicie o computador; o arquivo `/run/reboot-required` desaparece no boot. |
