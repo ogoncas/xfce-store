@@ -1,15 +1,21 @@
 # xfce-store — Descrição completa dos arquivos
 
-Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.4
+Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.5
 
-## 0. Novidades da versão 1.4
+## 0. Novidades da versão 1.5
+
+- **Seção "Drivers NVIDIA" na página de Atualizações.** Ela só aparece se o computador tem uma placa NVIDIA (detectada em `/sys/bus/pci/devices`, sem precisar do `lspci`). Mostra a placa, a versão do `nvidia-driver` se já estiver instalado e o botão **Instalar driver NVIDIA…**. Detalhes na seção 3.16.
+- A instalação inclui `nvidia-driver`, `build-essential`, `dkms` e `linux-headers-$(uname -r)` e roda com `DEBIAN_FRONTEND=noninteractive`, para que nenhuma pergunta do debconf fique esperando uma resposta que não há como dar pela interface.
+- Passa pelas mesmas salvaguardas das atualizações: simulação, bloqueio de remoções protegidas, janela de revisão, segunda simulação comparada com a primeira e só então a instalação. Depois de instalar, a barra de aviso pede para reiniciar.
+
+## 0.1 Novidades da versão 1.4
 
 - **Barra lateral reorganizada:** no alto ficam as categorias de apps (Todos os apps, Internet, Multimídia…); **no rodapé, sempre visíveis**, ficam *Instalados*, *Atualizações* (com o total de pendências) e *Configurações*. Só uma entrada fica selecionada por vez.
 - **Configurações deixou de ser uma janela separada:** agora é uma página dentro da janela principal, aberta pela entrada do rodapé ou por `Ctrl+,`. O conteúdo é o mesmo (seção 3.10), mas as opções são aplicadas na hora, sem botão Fechar.
 - **Menu dos três pontinhos simplificado:** um único item, **Atualizar catálogos e lista de pacotes**, que reúne "Recarregar catálogos" e "Atualizar lista de pacotes", mais **Sobre**. O `F5` faz a mesma coisa.
 - **Página de Atualizações mais simples:** os botões "Verificar atualizações" e "Atualizar lista de pacotes" viraram um só, **Verificar atualizações**. Ele atualiza a lista de pacotes do apt (pede a senha) e os catálogos Flatpak e depois procura atualizações. Se a senha for recusada, a verificação segue com a lista antiga e a página mostra a idade dela.
 
-## 0.1 Novidades da versão 1.3
+## 0.2 Novidades da versão 1.3
 
 - Nova entrada **Atualizações** na barra lateral, com uma página própria que atualiza os pacotes do sistema (Debian) e os apps Flatpak. Detalhes na seção 3.15.
 - Pensada para o **Debian unstable (sid)**, base do Agbara Linux: nada é aplicado às cegas. O plano vem de uma simulação (`apt-get -s`), é mostrado numa janela de revisão e é conferido de novo imediatamente antes de ser aplicado.
@@ -19,7 +25,7 @@ Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.4
 - Novas chaves no `config.ini` (grupo `[updates]`), incluindo uma lista própria de pacotes protegidos.
 - A versão do cache em disco passou para `v4` (o cache antigo é refeito sozinho).
 
-## 0.2 Novidades da versão 1.2
+## 0.3 Novidades da versão 1.2
 
 - Uma segunda execução da loja apenas traz a janela existente para a frente, em vez de abrir outra.
 - Fechar a configuração inicial pelo "X" não ativa mais o Flathub nem grava nada: só o botão **Continuar** aplica as escolhas.
@@ -263,8 +269,28 @@ Os textos do próprio GTK (por exemplo, os botões do diálogo "Sobre") continua
 
 **Aviso de reinício.** Aparece numa barra amarela se existir `/run/reboot-required` (com a lista de `/run/reboot-required.pkgs`) ou se houver um `linux-image-<versão>` instalado mais novo que o `uname -r` do mesmo flavor. A loja **não** reinicia o computador: só avisa.
 
-### 3.16 Limitações conhecidas
+### 3.16 Drivers NVIDIA
 
+**Quando aparece.** Só se houver um dispositivo PCI de vendor `0x10de` e classe `0x03xxxx` (VGA, 3D ou controlador de vídeo) e o `apt-get` existir. O botão fica desativado se o `nvidia-driver` já estiver instalado (o botão passa a mostrar "Instalado"); as atualizações futuras dele chegam pela lista normal de atualizações.
+
+**O que é instalado.** `nvidia-driver` (repositório non-free do Debian), `build-essential`, `dkms` e `linux-headers-<uname -r>`, isto é, os cabeçalhos do kernel que está em execução, que o DKMS usa para compilar o módulo.
+
+**Passos.**
+
+1. Simulação `apt-get -q -s install <pacotes>` (sem privilégios), junto com a lista de pacotes instalados à mão e a de pacotes protegidos.
+2. Se a simulação falhar, a janela mostra o erro do apt com uma dica: componente non-free ausente nas fontes, ou cabeçalhos do kernel em execução que não estão no repositório (atualize e reinicie no kernel mais novo).
+3. Se o plano removeria **algum pacote protegido** (mesma lista da seção 3.15), ou se há menos de 1 GiB livre, a instalação é bloqueada e nada é alterado.
+4. Janela de revisão com os pacotes a instalar e a remover (os instalados por você levam ⚠). Avisa que o módulo é compilado com DKMS (pode demorar vários minutos), que o nouveau será desativado e que é preciso reiniciar. Com Secure Boot ativo, avisa que a instalação sem perguntas não consegue cadastrar uma chave de assinatura. Se houver remoções, o botão padrão é Cancelar.
+5. A simulação é repetida e comparada (SHA256) com a que você viu; se mudou, nada é instalado.
+6. `pkexec env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none APT_LISTBUGS_FRONTEND=none apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold [--no-remove] install nvidia-driver build-essential dkms linux-headers-<uname -r>`. O `--no-remove` entra sempre que o plano não remove nada.
+7. Ao terminar com sucesso, a loja relê a versão instalada, procura atualizações de novo e mostra o aviso amarelo "O driver NVIDIA foi instalado. Reinicie para começar a usá-lo." (enquanto `/sys/module/nvidia` não existir).
+
+**Secure Boot.** Como nenhuma pergunta é feita, o assistente que cadastraria a chave de assinatura do DKMS não roda. Com Secure Boot ativo o módulo pode ser compilado mas não carregar. Cadastre uma chave antes (`sudo update-secureboot-policy --new-key`, pacote `shim-signed`) ou desative o Secure Boot.
+
+### 3.17 Limitações conhecidas
+
+- **NVIDIA:** só o pacote `nvidia-driver` (série atual) é oferecido; não há escolha de versões legadas, de `nvidia-open` nem de `nvidia-prime` para notebooks híbridos. Não há botão para remover o driver. A instalação exige o componente `non-free` nas fontes do APT.
+- **NVIDIA:** o módulo é compilado para o kernel em execução. Se o kernel for atualizado depois, o DKMS recompila sozinho para o novo, desde que os cabeçalhos dele estejam instalados (o metapacote `linux-headers-amd64` cuida disso; a loja instala só os do kernel atual).
 - Digitar na busca estando em Atualizações ou Configurações volta para "Todos os apps".
 - O `F5` e o item do menu pedem a senha (polkit) a cada uso, porque atualizam a lista de pacotes do apt.
 - **Atualizações:** a simulação do apt 2.8 não informa tamanhos de download, então a parte Debian mostra apenas os pacotes (o apt 3.x do sid atual imprime esses dados e a loja tenta lê-los, mas isso não foi testado com ele). Os tamanhos dos Flatpaks aparecem.
@@ -388,6 +414,9 @@ Na primeira abertura, responda à configuração inicial com **Continuar**. A pr
 | Trocar o idioma | Escolha em Configurações e reabra a loja. |
 | Atualizações Debian desativadas ("não foi possível calcular") | Rode `apt-get -s upgrade` no terminal para ver o erro (lista de pacotes quebrada, `dpkg --configure -a` pendente etc.). |
 | A loja só oferece a atualização segura | Uma atualização completa removeria pacotes protegidos ou muitos pacotes; veja o motivo na página e resolva no terminal (`sudo apt full-upgrade`) depois de ler a lista. |
+| "O pacote nvidia-driver não foi encontrado" | Ative `non-free` (e `non-free-firmware`) em `/etc/apt/sources.list` ou `/etc/apt/sources.list.d/`, use "Verificar atualizações" e tente de novo. |
+| Cabeçalhos do kernel em execução indisponíveis | Rode "Verificar atualizações", aplique as atualizações, reinicie no kernel novo e tente de novo. |
+| Driver NVIDIA instalado mas não carrega | Reinicie. Com Secure Boot, confira `dkms status` e `mokutil --sb-state`; cadastre a chave com `update-secureboot-policy --new-key`. |
 | Pacotes "mantidos" | Normal no sid durante transições; tente de novo depois de `Verificar atualizações` ou use `apt full-upgrade` no terminal. |
 | Quero proteger mais pacotes | Em `~/.config/xfce-store/config.ini`: `[updates]` e `protected=pacote1;prefixo-*;`. |
 | Aviso de reinício não some | Reinicie o computador; o arquivo `/run/reboot-required` desaparece no boot. |

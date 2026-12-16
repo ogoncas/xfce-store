@@ -6,7 +6,7 @@
 #include <sys/utsname.h>
 #include <sys/statvfs.h>
 
-#define APP_VERSION "1.4"
+#define APP_VERSION "1.5"
 #define APP_ID "io.github.xfcestore.Store"   /* replace with an ID under a domain/account you own */
 #define ICON_SZ 40
 #define FLATHUB_URL "https://dl.flathub.org/repo/flathub.flatpakrepo"
@@ -70,7 +70,26 @@ static void i18n_init(const char *lang) {   /* lang: "auto", "en" or "pt" */
         /* updates */
         {"Updates", "Atualizações"}, {"Updates (%u)", "Atualizações (%u)"},
         {"Check for updates", "Verificar atualizações"},
-        {"Refreshes the package lists (asks for your password) and looks for updates.", "Atualiza a lista de pacotes (pede a senha) e procura atualizações."}, {"Update", "Atualizar"}, {"Update anyway", "Atualizar mesmo assim"},
+        {"Refreshes the package lists (asks for your password) and looks for updates.", "Atualiza a lista de pacotes (pede a senha) e procura atualizações."},
+        {"NVIDIA drivers", "Drivers NVIDIA"}, {"Install NVIDIA driver…", "Instalar driver NVIDIA…"},
+        {"Install NVIDIA driver", "Instalar driver NVIDIA"},
+        {"%s\nDriver installed: version %s. Its future updates arrive with the system updates above.", "%s\nDriver instalado: versão %s. As próximas atualizações dele chegam junto com as do sistema, acima."},
+        {"%s\nThe proprietary driver (nvidia-driver) is not installed.", "%s\nO driver proprietário (nvidia-driver) não está instalado."},
+        {"Calculating the NVIDIA driver installation…", "Calculando a instalação do driver NVIDIA…"},
+        {"Verifying the NVIDIA installation plan…", "Verificando o plano de instalação da NVIDIA…"},
+        {"Installing the NVIDIA driver…", "Instalando o driver NVIDIA…"},
+        {"Could not calculate the installation: %s", "Não foi possível calcular a instalação: %s"},
+        {"The nvidia-driver package was not found. Enable the non-free component in your APT sources, then use \"Check for updates\" and try again.", "O pacote nvidia-driver não foi encontrado. Ative o componente non-free nas fontes do APT, use \"Verificar atualizações\" e tente de novo."},
+        {"Kernel headers for the running kernel are not available in the archive. Update the system, restart into the newest kernel and try again.", "Os cabeçalhos do kernel em execução não estão disponíveis no repositório. Atualize o sistema, reinicie no kernel mais novo e tente de novo."},
+        {"Everything needed is already installed.", "Tudo o que é necessário já está instalado."},
+        {"Installing the driver would remove protected packages: %s. Nothing was changed.", "Instalar o driver removeria pacotes protegidos: %s. Nada foi alterado."},
+        {"Not enough free disk space (less than 1 GB). Free some space before installing the driver.", "Pouco espaço livre em disco (menos de 1 GB). Libere espaço antes de instalar o driver."},
+        {"NVIDIA: %u to install or upgrade, %u to remove", "NVIDIA: %u a instalar ou atualizar, %u a remover"},
+        {"The driver module is built with DKMS for the running kernel (%s). This can take several minutes; do not turn the computer off.", "O módulo do driver é compilado com DKMS para o kernel em execução (%s). Isso pode levar vários minutos; não desligue o computador."},
+        {"The open-source nouveau driver will be disabled. A restart is needed to start using the NVIDIA driver.", "O driver livre nouveau será desativado. É preciso reiniciar para começar a usar o driver NVIDIA."},
+        {"Secure Boot is enabled. The installation runs without questions, so it cannot enroll a signing key and the module may fail to load. Enroll a key first (update-secureboot-policy --new-key) or disable Secure Boot.", "O Secure Boot está ativado. A instalação roda sem perguntas, então não consegue cadastrar uma chave de assinatura e o módulo pode não carregar. Cadastre uma chave antes (update-secureboot-policy --new-key) ou desative o Secure Boot."},
+        {"The package state changed since the review. Nothing was changed; try again.", "O estado dos pacotes mudou desde a revisão. Nada foi alterado; tente de novo."},
+        {"The NVIDIA driver was installed. Restart to start using it.", "O driver NVIDIA foi instalado. Reinicie para começar a usá-lo."}, {"Update", "Atualizar"}, {"Update anyway", "Atualizar mesmo assim"},
         {"Upgrade", "Atualizar"}, {"New", "Novo"}, {"Held back", "Retido"},
         {"Remove (installed by you)", "Remover (instalado por você)"},
         {"Package", "Pacote"}, {"Change", "Mudança"}, {"Action", "Ação"}, {"Source", "Fonte"}, {"Size", "Tamanho"},
@@ -797,6 +816,67 @@ static GPtrArray *fp_parse(const char *out, const char *scope, GHashTable *apps)
     }
     g_strfreev(l); return v;
 }
+/* ---- NVIDIA driver: the parts that need no GUI ---- */
+typedef enum { NH_NONE, NH_NONFREE, NH_HEADERS } NvHint;
+
+static char *read_trim(const char *dir, const char *name, const char *file) {
+    char *path = g_build_filename(dir, name, file, NULL), *t = NULL;
+    gboolean ok = g_file_get_contents(path, &t, NULL, NULL);
+    g_free(path);
+    if (!ok) return NULL;
+    g_strstrip(t);
+    return t;
+}
+
+/* "NVIDIA GPU (10de:2503)" for the first NVIDIA display device below root (/sys/bus/pci/devices), else NULL.
+   Class 0x03xxxx covers VGA, 3D and display controllers.  Needs no lspci. */
+static char *nv_detect(const char *root) {
+    GDir *d = g_dir_open(root, 0, NULL);
+    if (!d) return NULL;
+    char *found = NULL; const char *n;
+    while (!found && (n = g_dir_read_name(d))) {
+        char *v = read_trim(root, n, "vendor"), *c = read_trim(root, n, "class"), *id = read_trim(root, n, "device");
+        if (v && c && id && !g_ascii_strcasecmp(v, "0x10de") && g_str_has_prefix(c, "0x03"))
+            found = g_strdup_printf("NVIDIA GPU (10de:%s)", g_str_has_prefix(id, "0x") ? id + 2 : id);
+        g_free(v); g_free(c); g_free(id);
+    }
+    g_dir_close(d);
+    return found;
+}
+
+/* Version of the installed driver from: dpkg-query -W -f='${db:Status-Abbrev}\t${Version}\n' nvidia-driver
+   NULL when the package is not installed (or the output is an error message). */
+static char *nv_parse_ver(const char *out) {
+    char **l = g_strsplit(out, "\n", -1); char *ver = NULL;
+    for (int i = 0; l[i] && !ver; i++) {
+        if (!g_str_has_prefix(l[i], "ii")) continue;
+        const char *t = strchr(l[i], '\t');
+        if (!t) continue;
+        char *v = g_strstrip(g_strdup(t + 1));
+        if (*v) ver = v; else g_free(v);
+    }
+    g_strfreev(l);
+    return ver;
+}
+
+/* What the install command line is: the driver plus what DKMS needs to build its kernel module. */
+static GPtrArray *nv_packages(const char *release) {
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(v, g_strdup("nvidia-driver"));
+    g_ptr_array_add(v, g_strdup("build-essential"));
+    g_ptr_array_add(v, g_strdup("dkms"));
+    g_ptr_array_add(v, g_strdup_printf("linux-headers-%s", release));
+    return v;
+}
+
+/* Which advice fits the first "E:" line of a failed simulation. */
+static NvHint nv_hint(const char *err) {
+    if (!err) return NH_NONE;
+    if (strstr(err, "linux-headers")) return NH_HEADERS;
+    if (strstr(err, "Unable to locate package") || strstr(err, "no installation candidate")) return NH_NONFREE;
+    return NH_NONE;
+}
+
 /* ===== END updates logic ===== */
 
 /* ---------- application state and helpers ---------- */
@@ -818,6 +898,10 @@ typedef struct {
     char *note_text, *plan_sig, *reboot_msg, **prot_extra;
     guint upd_gen;
     gboolean has_apt, checking, fp_err, never_remove, reboot_dismissed;
+    /* NVIDIA section of the updates page */
+    GtkWidget *nv_box, *nv_lbl, *nv_btn;
+    char *nv_gpu, *nv_ver;                      /* detected GPU (NULL: none), installed nvidia-driver version (NULL: none) */
+    gboolean nv_reboot;                         /* the driver was installed in this session */
 } App;
 
 typedef void (*DoneFn)(App *, gboolean ok, const char *out, gpointer ud);
@@ -1308,6 +1392,7 @@ static void upd_buttons(App *a) {
                    (fp_ok && gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->chk_fp)));
     gtk_widget_set_sensitive(a->upd_btn, idle && sel);
     gtk_widget_set_sensitive(a->upd_chk_btn, idle);
+    if (a->nv_btn) gtk_widget_set_sensitive(a->nv_btn, idle && a->has_apt && !a->nv_ver);
 }
 
 static void upd_render(App *a) {
@@ -1447,6 +1532,10 @@ static void chk_finish(Check *c) {
     }
 
     g_free(a->reboot_msg); a->reboot_msg = reboot_text(c->out[Q_KERN], un.release);
+    if (a->nv_reboot && !g_file_test("/sys/module/nvidia", G_FILE_TEST_EXISTS)) {   /* installed, but not running yet */
+        char *old = a->reboot_msg; const char *m = _("The NVIDIA driver was installed. Restart to start using it.");
+        a->reboot_msg = old ? g_strdup_printf("%s\n%s", old, m) : g_strdup(m); g_free(old);
+    }
     if (!a->reboot_msg) a->reboot_dismissed = FALSE;
     upd_render(a);
     chk_free(c);
@@ -1676,6 +1765,242 @@ static GtkWidget *build_reboot_bar(App *a) {
     return a->rb_bar;
 }
 
+/* ---- NVIDIA drivers ----
+   The driver is Debian's non-free "nvidia-driver", installed together with what DKMS needs to build the kernel
+   module (build-essential, dkms and the headers of the running kernel).  It follows the same safety steps as an
+   update: a simulation, the protected-package check, a review dialog, a second simulation compared with the first,
+   and only then apt, run with DEBIAN_FRONTEND=noninteractive: a debconf question would wait for an answer that
+   nobody can give from here and freeze the operation. */
+typedef struct { App *a; GPtrArray *pkgs; int pending; char *out[3]; gboolean ok[3]; char *sig; gboolean no_removals; } Nv;
+typedef struct { Nv *nv; int which; } NvQ;
+enum { NQ_SIM, NQ_MANUAL, NQ_PROT };
+
+static void nv_free(Nv *nv) {
+    g_ptr_array_unref(nv->pkgs);
+    for (int i = 0; i < 3; i++) g_free(nv->out[i]);
+    g_free(nv->sig); g_free(nv);
+}
+
+static void nv_end(Nv *nv) {                        /* nothing (more) will happen: release the UI */
+    App *a = nv->a; nv_free(nv);
+    a->acting = FALSE; upd_render(a);
+}
+
+static void nv_message(App *a, GtkMessageType t, const char *text) {
+    GtkWidget *d = gtk_message_dialog_new(GTK_WINDOW(a->win), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, t,
+                                          GTK_BUTTONS_CLOSE, "%s", text);
+    gtk_window_set_title(GTK_WINDOW(d), _("NVIDIA drivers"));
+    gtk_dialog_run(GTK_DIALOG(d)); gtk_widget_destroy(d);
+}
+
+static gboolean secure_boot_on(void) {              /* EFI variable: 4 bytes of attributes, then 1 when enabled */
+    char *d = NULL; gsize n = 0; gboolean on = FALSE;
+    if (g_file_get_contents("/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c", &d, &n, NULL)) {
+        on = n >= 5 && d[4] == 1; g_free(d);
+    }
+    return on;
+}
+
+static void nv_render(App *a) {
+    if (!a->nv_box) return;
+    gtk_widget_set_visible(a->nv_box, a->nv_gpu != NULL && a->has_apt);
+    if (!a->nv_gpu) return;
+    char *t = a->nv_ver
+        ? g_strdup_printf(_("%s\nDriver installed: version %s. Its future updates arrive with the system updates above."), a->nv_gpu, a->nv_ver)
+        : g_strdup_printf(_("%s\nThe proprietary driver (nvidia-driver) is not installed."), a->nv_gpu);
+    gtk_label_set_text(GTK_LABEL(a->nv_lbl), t); g_free(t);
+    gtk_button_set_label(GTK_BUTTON(a->nv_btn), a->nv_ver ? _("Installed") : _("Install NVIDIA driver…"));
+    upd_buttons(a);
+}
+
+static void on_nv_ver(App *a, gboolean ok, const char *out, gpointer u) {
+    busy_add(a, -1);
+    g_free(a->nv_ver); a->nv_ver = ok ? nv_parse_ver(out) : NULL;
+    nv_render(a);
+}
+
+static void nv_query(App *a) {
+    static const char *const v[] = {"dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Version}\n", "nvidia-driver", NULL};
+    run_ex(a, v, on_nv_ver, NULL, TRUE);
+}
+
+static void nv_init(App *a) {                       /* called once, after the window exists */
+    g_free(a->nv_gpu); a->nv_gpu = nv_detect("/sys/bus/pci/devices");
+    nv_render(a);
+    if (a->nv_gpu && a->has_apt) nv_query(a);
+}
+
+/* review dialog; TRUE when the user confirms */
+static gboolean nv_confirm(App *a, AptPlan *p) {
+    struct utsname un; uname(&un);
+    g_ptr_array_sort(p->inst, cmp_aptpkg); g_ptr_array_sort(p->remv, cmp_aptrm);
+    GString *body = g_string_new(NULL), *warn = g_string_new(NULL);
+    g_string_append_printf(body, _("NVIDIA: %u to install or upgrade, %u to remove"), p->inst->len, p->remv->len);
+    g_string_append(body, "\n\n");
+    for (guint i = 0; i < p->inst->len; i++) {
+        AptPkg *x = p->inst->pdata[i];
+        g_string_append_printf(body, "  %s  → %s\n", x->name, x->to ? x->to : "?");
+    }
+    if (p->remv->len) {
+        g_string_append_printf(body, "\n%s:\n", _("Remove"));
+        for (guint i = 0; i < p->remv->len; i++) {
+            AptRm *r = p->remv->pdata[i];
+            g_string_append_printf(body, "  %s%s\n", r->name, r->risk == RM_MANUAL ? "  ⚠" : "");
+        }
+        g_string_append_printf(warn, "⚠ %s\n", _("Packages will be removed. Review the list carefully."));
+        if (p->n_manual) g_string_append_printf(warn, "⚠ %s\n", _("Some of them were installed by you."));
+    }
+    g_string_append_printf(warn, "• ");
+    g_string_append_printf(warn, _("The driver module is built with DKMS for the running kernel (%s). This can take several minutes; do not turn the computer off."), un.release);
+    g_string_append_printf(warn, "\n• %s\n", _("The open-source nouveau driver will be disabled. A restart is needed to start using the NVIDIA driver."));
+    if (secure_boot_on())
+        g_string_append_printf(warn, "⚠ %s\n", _("Secure Boot is enabled. The installation runs without questions, so it cannot enroll a signing key and the module may fail to load. Enroll a key first (update-secureboot-policy --new-key) or disable Secure Boot."));
+    gboolean risky = p->remv->len > 0;
+    GtkWidget *d = gtk_dialog_new_with_buttons(_("Install NVIDIA driver"), GTK_WINDOW(a->win), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        _("Cancel"), GTK_RESPONSE_CANCEL, _("Install"), GTK_RESPONSE_OK, NULL);
+    gtk_window_set_default_size(GTK_WINDOW(d), 620, 480);
+    gtk_container_set_border_width(GTK_CONTAINER(d), 10);
+    GtkWidget *box = gtk_dialog_get_content_area(GTK_DIALOG(d));
+    gtk_box_set_spacing(GTK_BOX(box), 8);
+    GtkWidget *intro = gtk_label_new(_("Review what will change before continuing."));
+    gtk_label_set_xalign(GTK_LABEL(intro), 0);
+    gtk_box_pack_start(GTK_BOX(box), intro, FALSE, FALSE, 0);
+    GtkWidget *tv = gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(tv), FALSE);
+    gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(tv), FALSE);
+    gtk_text_view_set_monospace(GTK_TEXT_VIEW(tv), TRUE);
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv)), body->str, -1);
+    gtk_box_pack_start(GTK_BOX(box), scrolled(tv, GTK_POLICY_AUTOMATIC), TRUE, TRUE, 0);
+    GtkWidget *wl = gtk_label_new(warn->str);
+    gtk_label_set_xalign(GTK_LABEL(wl), 0); gtk_label_set_line_wrap(GTK_LABEL(wl), TRUE);
+    gtk_box_pack_start(GTK_BOX(box), wl, FALSE, FALSE, 0);
+    gtk_dialog_set_default_response(GTK_DIALOG(d), risky ? GTK_RESPONSE_CANCEL : GTK_RESPONSE_OK);
+    gtk_widget_show_all(d);
+    gboolean ok = gtk_dialog_run(GTK_DIALOG(d)) == GTK_RESPONSE_OK;
+    gtk_widget_destroy(d);
+    g_string_free(body, TRUE); g_string_free(warn, TRUE);
+    return ok;
+}
+
+static void on_nv_done(App *a, gboolean ok, const char *out, gpointer u) {
+    Nv *nv = u; busy_add(a, -1);
+    log_append(a, out); log_append(a, ok ? _("== Done ==") : _("== Failed =="));
+    if (!ok) gtk_expander_set_expanded(GTK_EXPANDER(a->exp), TRUE);
+    a->fail = !ok && !a->show_log;
+    if (a->fail) set_status(a, _("Operation failed. Enable the log in Settings for details."));
+    if (ok) { a->nv_reboot = TRUE; a->reboot_dismissed = FALSE; }
+    nv_free(nv); a->acting = FALSE;
+    refresh_installed(a); load_catalog(a, SRC_APT);
+    nv_query(a);                                     /* the section shows the installed version */
+    start_check(a);                                  /* also decides whether the restart warning appears */
+    refresh_btn(a);
+}
+
+static void nv_apt_step(Nv *nv) {
+    App *a = nv->a;
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free);
+    const char *head[] = {"pkexec", "env", UPD_ENV[0], UPD_ENV[1], UPD_ENV[2], "apt-get", "-y",
+                          "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", NULL};
+    for (int i = 0; head[i]; i++) g_ptr_array_add(v, g_strdup(head[i]));
+    if (nv->no_removals) g_ptr_array_add(v, g_strdup("--no-remove"));
+    g_ptr_array_add(v, g_strdup("install"));
+    for (guint i = 0; i < nv->pkgs->len; i++) g_ptr_array_add(v, g_strdup(nv->pkgs->pdata[i]));
+    g_ptr_array_add(v, NULL);
+    set_status(a, _("Installing the NVIDIA driver…"));
+    run(a, (const char *const *)v->pdata, on_nv_done, nv);
+    g_ptr_array_unref(v);
+}
+
+static void on_nv_verify(App *a, gboolean ok, const char *out, gpointer u) {
+    Nv *nv = u; busy_add(a, -1);
+    AptPlan *now = plan_parse(out, ok); char *sig = plan_signature(now);
+    gboolean same = now->ok && !strcmp(sig, nv->sig);
+    g_free(sig); plan_free(now);
+    if (!same) {
+        const char *m = _("The package state changed since the review. Nothing was changed; try again.");
+        log_append(a, m); nv_end(nv);
+        nv_message(a, GTK_MESSAGE_WARNING, m);
+        return;
+    }
+    nv_apt_step(nv);
+}
+
+static void nv_sim_argv(Nv *nv, GPtrArray *v) {     /* apt-get -q -s install <packages> */
+    const char *head[] = {"apt-get", "-q", "-s", "install", NULL};
+    for (int i = 0; head[i]; i++) g_ptr_array_add(v, g_strdup(head[i]));
+    for (guint i = 0; i < nv->pkgs->len; i++) g_ptr_array_add(v, g_strdup(nv->pkgs->pdata[i]));
+    g_ptr_array_add(v, NULL);
+}
+
+static void nv_planned(Nv *nv) {                    /* the three queries have answered */
+    App *a = nv->a; struct utsname un; uname(&un);
+    AptPlan *p = plan_parse(nv->out[NQ_SIM] ? nv->out[NQ_SIM] : "", nv->ok[NQ_SIM]);
+    if (!p->ok) {
+        GString *m = g_string_new(NULL);
+        g_string_append_printf(m, _("Could not calculate the installation: %s"), p->err ? p->err : _("see the log for details"));
+        NvHint h = nv_hint(p->err);
+        if (h == NH_NONFREE) g_string_append_printf(m, "\n\n%s", _("The nvidia-driver package was not found. Enable the non-free component in your APT sources, then use \"Check for updates\" and try again."));
+        if (h == NH_HEADERS) g_string_append_printf(m, "\n\n%s", _("Kernel headers for the running kernel are not available in the archive. Update the system, restart into the newest kernel and try again."));
+        log_append(a, nv->out[NQ_SIM] ? nv->out[NQ_SIM] : "");
+        plan_free(p); nv_end(nv);
+        nv_message(a, GTK_MESSAGE_ERROR, m->str); g_string_free(m, TRUE);
+        return;
+    }
+    if (!p->inst->len && !p->remv->len) {
+        plan_free(p); nv_end(nv);
+        nv_message(a, GTK_MESSAGE_INFO, _("Everything needed is already installed."));
+        return;
+    }
+    GHashTable *prot = prot_set_parse(nv->out[NQ_PROT] ? nv->out[NQ_PROT] : "");
+    GHashTable *manual = name_set_parse(nv->out[NQ_MANUAL] ? nv->out[NQ_MANUAL] : "");
+    plan_classify(p, prot, manual, a->prot_extra, un.release);
+    g_hash_table_destroy(prot); g_hash_table_destroy(manual);
+    if (p->n_prot || low_disk_space()) {             /* never negotiable: nothing protected is removed, and the build needs room */
+        char *m;
+        if (p->n_prot) { char *n = protected_names(p); m = g_strdup_printf(_("Installing the driver would remove protected packages: %s. Nothing was changed."), n); g_free(n); }
+        else m = g_strdup(_("Not enough free disk space (less than 1 GB). Free some space before installing the driver."));
+        plan_free(p); nv_end(nv);
+        nv_message(a, GTK_MESSAGE_WARNING, m); g_free(m);
+        return;
+    }
+    nv->sig = plan_signature(p); nv->no_removals = !p->remv->len;
+    gboolean go = nv_confirm(a, p);
+    plan_free(p);
+    if (!go) { nv_end(nv); return; }
+    set_status(a, _("Verifying the NVIDIA installation plan…"));
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free); nv_sim_argv(nv, v);
+    run_ex(a, (const char *const *)v->pdata, on_nv_verify, nv, TRUE);
+    g_ptr_array_unref(v);
+}
+
+static void on_nv_q(App *a, gboolean ok, const char *out, gpointer u) {
+    NvQ *q = u; Nv *nv = q->nv; int w = q->which; g_free(q);
+    busy_add(a, -1);
+    g_free(nv->out[w]); nv->out[w] = g_strdup(out); nv->ok[w] = ok;
+    if (--nv->pending == 0) nv_planned(nv);
+}
+
+static void nv_run(Nv *nv, int which, const char *const *argv) {
+    NvQ *q = g_new0(NvQ, 1); q->nv = nv; q->which = which;
+    nv->pending++;                                   /* counted before the spawn: a failed spawn answers at once */
+    run_ex(nv->a, argv, on_nv_q, q, TRUE);
+}
+
+static void on_nv_install(GtkButton *b, App *a) {
+    if (a->acting || a->checking || !a->has_apt || a->nv_ver) return;
+    static const char *const man[] = {"apt-mark", "showmanual", NULL};
+    static const char *const prot[] = {"dpkg-query", "-W", "-f=${Package}\t${Essential}\t${Priority}\t${Protected}\n", NULL};
+    struct utsname un; uname(&un);
+    Nv *nv = g_new0(Nv, 1); nv->a = a; nv->pkgs = nv_packages(un.release); nv->pending = 1;   /* released below */
+    a->acting = TRUE; a->fail = FALSE; upd_buttons(a);
+    set_status(a, _("Calculating the NVIDIA driver installation…"));
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free); nv_sim_argv(nv, v);
+    nv_run(nv, NQ_SIM, (const char *const *)v->pdata);
+    g_ptr_array_unref(v);
+    nv_run(nv, NQ_MANUAL, man); nv_run(nv, NQ_PROT, prot);
+    if (--nv->pending == 0) nv_planned(nv);
+}
+
 static GtkWidget *build_updates_page(App *a) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_container_set_border_width(GTK_CONTAINER(box), 6);
@@ -1704,6 +2029,21 @@ static GtkWidget *build_updates_page(App *a) {
     }
     gtk_tree_view_column_set_expand(gtk_tree_view_get_column(GTK_TREE_VIEW(t), 0), TRUE);
     gtk_box_pack_start(GTK_BOX(box), scrolled(t, GTK_POLICY_AUTOMATIC), TRUE, TRUE, 0);
+
+    a->nv_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);       /* shown only when an NVIDIA GPU is present */
+    gtk_box_pack_start(GTK_BOX(a->nv_box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE, FALSE, 2);
+    GtkWidget *nvh = gtk_label_new(NULL); char *nvm = g_markup_printf_escaped("<b>%s</b>", _("NVIDIA drivers"));
+    gtk_label_set_markup(GTK_LABEL(nvh), nvm); g_free(nvm); gtk_label_set_xalign(GTK_LABEL(nvh), 0);
+    a->nv_lbl = gtk_label_new(NULL);
+    gtk_label_set_xalign(GTK_LABEL(a->nv_lbl), 0); gtk_label_set_line_wrap(GTK_LABEL(a->nv_lbl), TRUE);
+    a->nv_btn = gtk_button_new_with_label(_("Install NVIDIA driver…"));
+    gtk_widget_set_halign(a->nv_btn, GTK_ALIGN_START);
+    gtk_box_pack_start(GTK_BOX(a->nv_box), nvh, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(a->nv_box), a->nv_lbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(a->nv_box), a->nv_btn, FALSE, FALSE, 0);
+    gtk_widget_show_all(a->nv_box); gtk_widget_set_no_show_all(a->nv_box, TRUE); gtk_widget_hide(a->nv_box);
+    gtk_box_pack_start(GTK_BOX(box), a->nv_box, FALSE, FALSE, 0);
+    g_signal_connect(a->nv_btn, "clicked", G_CALLBACK(on_nv_install), a);
 
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     a->upd_chk_btn = gtk_button_new_with_label(_("Check for updates"));
@@ -1907,6 +2247,7 @@ static void config_save(App *a) {
 }
 
 static void start(App *a) {
+    nv_init(a);
     refresh_installed(a);
     load_catalog(a, SRC_APT);
     if (a->has_fp) query_remotes(a);                /* its answer starts the first update check */
