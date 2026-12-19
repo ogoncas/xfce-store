@@ -1,21 +1,33 @@
-# xfce-store — Descrição completa dos arquivos
+# Xfce-Store
 
-Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.5
+Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3)
 
-## 0. Novidades da versão 1.5
+## 0. Novidades da versão 1.7
+
+- **Chave do Secure Boot:** com Secure Boot ativo, a instalação do driver NVIDIA abre uma janela para cadastrar a chave de assinatura do DKMS (senha de uso único + um pedido de autorização). A seção NVIDIA ganhou o botão "Chave do Secure Boot…".
+
+## 0.0 Novidades da versão 1.6
+
+- **Abrir arquivos `.deb`:** `xfce-store arquivo.deb` (ou "Abrir com" > Loja de Aplicativos no gerenciador de arquivos) mostra uma janela compacta, sem abrir o resto da loja: nome e versão do pacote, descrição, tamanho no disco, mantenedor, as dependências que serão instaladas e um único botão, **Instalar** ou **Atualizar** (se já houver uma versão mais antiga instalada). Detalhes na seção 3.17.
+- As dependências são resolvidas pelo próprio apt (`apt-get install /caminho/arquivo.deb` busca nos repositórios).
+- Mesmas salvaguardas das atualizações: simulação antes, bloqueio de remoções protegidas, simulação repetida e comparada antes de instalar, apt sem perguntas (`DEBIAN_FRONTEND=noninteractive`).
+- O `.desktop` agora declara os tipos MIME de pacotes Debian e usa `Exec=xfce-store %F`.
+- Mudança pedida à parte: a instalação do driver NVIDIA agora inclui também `nvidia-settings` e `nvidia-smi`.
+
+## 0.1 Novidades da versão 1.5
 
 - **Seção "Drivers NVIDIA" na página de Atualizações.** Ela só aparece se o computador tem uma placa NVIDIA (detectada em `/sys/bus/pci/devices`, sem precisar do `lspci`). Mostra a placa, a versão do `nvidia-driver` se já estiver instalado e o botão **Instalar driver NVIDIA…**. Detalhes na seção 3.16.
 - A instalação inclui `nvidia-driver`, `build-essential`, `dkms` e `linux-headers-$(uname -r)` e roda com `DEBIAN_FRONTEND=noninteractive`, para que nenhuma pergunta do debconf fique esperando uma resposta que não há como dar pela interface.
 - Passa pelas mesmas salvaguardas das atualizações: simulação, bloqueio de remoções protegidas, janela de revisão, segunda simulação comparada com a primeira e só então a instalação. Depois de instalar, a barra de aviso pede para reiniciar.
 
-## 0.1 Novidades da versão 1.4
+## 0.2 Novidades da versão 1.4
 
 - **Barra lateral reorganizada:** no alto ficam as categorias de apps (Todos os apps, Internet, Multimídia…); **no rodapé, sempre visíveis**, ficam *Instalados*, *Atualizações* (com o total de pendências) e *Configurações*. Só uma entrada fica selecionada por vez.
 - **Configurações deixou de ser uma janela separada:** agora é uma página dentro da janela principal, aberta pela entrada do rodapé ou por `Ctrl+,`. O conteúdo é o mesmo (seção 3.10), mas as opções são aplicadas na hora, sem botão Fechar.
 - **Menu dos três pontinhos simplificado:** um único item, **Atualizar catálogos e lista de pacotes**, que reúne "Recarregar catálogos" e "Atualizar lista de pacotes", mais **Sobre**. O `F5` faz a mesma coisa.
 - **Página de Atualizações mais simples:** os botões "Verificar atualizações" e "Atualizar lista de pacotes" viraram um só, **Verificar atualizações**. Ele atualiza a lista de pacotes do apt (pede a senha) e os catálogos Flatpak e depois procura atualizações. Se a senha for recusada, a verificação segue com a lista antiga e a página mostra a idade dela.
 
-## 0.2 Novidades da versão 1.3
+## 0.3 Novidades da versão 1.3
 
 - Nova entrada **Atualizações** na barra lateral, com uma página própria que atualiza os pacotes do sistema (Debian) e os apps Flatpak. Detalhes na seção 3.15.
 - Pensada para o **Debian unstable (sid)**, base do Agbara Linux: nada é aplicado às cegas. O plano vem de uma simulação (`apt-get -s`), é mostrado numa janela de revisão e é conferido de novo imediatamente antes de ser aplicado.
@@ -25,7 +37,7 @@ Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.5
 - Novas chaves no `config.ini` (grupo `[updates]`), incluindo uma lista própria de pacotes protegidos.
 - A versão do cache em disco passou para `v4` (o cache antigo é refeito sozinho).
 
-## 0.3 Novidades da versão 1.2
+## 0.4 Novidades da versão 1.2
 
 - Uma segunda execução da loja apenas traz a janela existente para a frente, em vez de abrir outra.
 - Fechar a configuração inicial pelo "X" não ativa mais o Flathub nem grava nada: só o botão **Continuar** aplica as escolhas.
@@ -273,22 +285,51 @@ Os textos do próprio GTK (por exemplo, os botões do diálogo "Sobre") continua
 
 **Quando aparece.** Só se houver um dispositivo PCI de vendor `0x10de` e classe `0x03xxxx` (VGA, 3D ou controlador de vídeo) e o `apt-get` existir. O botão fica desativado se o `nvidia-driver` já estiver instalado (o botão passa a mostrar "Instalado"); as atualizações futuras dele chegam pela lista normal de atualizações.
 
-**O que é instalado.** `nvidia-driver` (repositório non-free do Debian), `build-essential`, `dkms` e `linux-headers-<uname -r>`, isto é, os cabeçalhos do kernel que está em execução, que o DKMS usa para compilar o módulo.
+**O que é instalado.** `nvidia-driver` (repositório non-free do Debian), `build-essential`, `dkms`, `linux-headers-<uname -r>`, `nvidia-settings` e `nvidia-smi`, isto é, os cabeçalhos do kernel que está em execução, que o DKMS usa para compilar o módulo.
 
 **Passos.**
 
 1. Simulação `apt-get -q -s install <pacotes>` (sem privilégios), junto com a lista de pacotes instalados à mão e a de pacotes protegidos.
 2. Se a simulação falhar, a janela mostra o erro do apt com uma dica: componente non-free ausente nas fontes, ou cabeçalhos do kernel em execução que não estão no repositório (atualize e reinicie no kernel mais novo).
 3. Se o plano removeria **algum pacote protegido** (mesma lista da seção 3.15), ou se há menos de 1 GiB livre, a instalação é bloqueada e nada é alterado.
-4. Janela de revisão com os pacotes a instalar e a remover (os instalados por você levam ⚠). Avisa que o módulo é compilado com DKMS (pode demorar vários minutos), que o nouveau será desativado e que é preciso reiniciar. Com Secure Boot ativo, avisa que a instalação sem perguntas não consegue cadastrar uma chave de assinatura. Se houver remoções, o botão padrão é Cancelar.
+4. Janela de revisão com os pacotes a instalar e a remover (os instalados por você levam ⚠). Avisa que o módulo é compilado com DKMS (pode demorar vários minutos), que o nouveau será desativado e que é preciso reiniciar. Com Secure Boot ativo, avisa que, depois da confirmação, uma janela ajuda a cadastrar a chave de assinatura (3.16.1). Se houver remoções, o botão padrão é Cancelar.
 5. A simulação é repetida e comparada (SHA256) com a que você viu; se mudou, nada é instalado.
-6. `pkexec env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none APT_LISTBUGS_FRONTEND=none apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold [--no-remove] install nvidia-driver build-essential dkms linux-headers-<uname -r>`. O `--no-remove` entra sempre que o plano não remove nada.
+6. `pkexec env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none APT_LISTBUGS_FRONTEND=none apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold [--no-remove] install nvidia-driver build-essential dkms linux-headers-<uname -r> nvidia-settings nvidia-smi`. O `--no-remove` entra sempre que o plano não remove nada.
 7. Ao terminar com sucesso, a loja relê a versão instalada, procura atualizações de novo e mostra o aviso amarelo "O driver NVIDIA foi instalado. Reinicie para começar a usá-lo." (enquanto `/sys/module/nvidia` não existir).
 
-**Secure Boot.** Como nenhuma pergunta é feita, o assistente que cadastraria a chave de assinatura do DKMS não roda. Com Secure Boot ativo o módulo pode ser compilado mas não carregar. Cadastre uma chave antes (`sudo update-secureboot-policy --new-key`, pacote `shim-signed`) ou desative o Secure Boot.
+**Secure Boot.** Como nenhuma pergunta é feita, o assistente que cadastraria a chave de assinatura do DKMS não roda. Por isso a própria loja cuida disso (3.16.1).
 
-### 3.17 Limitações conhecidas
+#### 3.16.1 Janela "Chave do Secure Boot" (novo na 1.7)
 
+Aparece quando o Secure Boot está ativo (lido de `/sys/firmware/efi/efivars/SecureBoot-…`), logo depois que você confirma a revisão da instalação e antes de instalar, e também pelo botão **Chave do Secure Boot…** da seção NVIDIA (visível só com Secure Boot ativo).
+
+1. A loja pergunta ao firmware se a chave do DKMS (`/var/lib/dkms/mok.pub`) já está cadastrada (`mokutil --test-key`, que sai com código 1 quando a chave já está cadastrada; a loja lê a mensagem "is already enrolled" e não o código de saída). Se estiver, nada é mostrado (o botão avisa que já está cadastrada).
+2. Se não estiver, a janela pede uma **senha de uso único** (8 a 16 letras e números, duas vezes). Botões: **Cancelar** (cancela a instalação), **Pular** (instala sem cadastrar) e **Cadastrar chave**.
+3. Um único pedido de autorização (`pkexec`) cria o par de chaves em `/var/lib/dkms` se ele ainda não existir (RSA 2048, certificado de assinatura de código, chave privada com permissão 600) e enfileira o cadastro com `mokutil --import`. A senha vai para o `openssl passwd -6` pela entrada padrão e só o hash é gravado, em um arquivo temporário 0600 apagado em seguida: a senha nunca aparece na linha de comando.
+4. A janela explica o que fazer: depois de reiniciar, na tela azul **MOK management** escolha *Enroll MOK → Continue → Yes*, digite a senha e selecione *Reboot*. Essa tela usa teclado americano. Até lá o módulo NVIDIA não carrega.
+
+Sem o `mokutil` instalado a loja avisa e segue com a instalação.
+
+### 3.17 Abrir arquivos .deb
+
+**Como abrir.** Pelo terminal (`xfce-store pacote.deb`, aceita vários arquivos: cada um abre a sua janela) ou pelo gerenciador de arquivos, pois o `.desktop` declara `application/vnd.debian.binary-package`. Depois de instalar, pode ser preciso `update-desktop-database` para a loja aparecer em "Abrir com". Se a loja já estiver aberta, a janela do pacote abre no mesmo processo. Arquivos que não terminam em `.deb` são ignorados; se nenhum arquivo serve, a loja abre normalmente.
+
+**O que a janela mostra.** Nome e versão (ou "Instalada X → Y" numa atualização), a primeira linha da descrição, tamanho no disco, mantenedor, a lista de dependências que o apt vai instalar (até 6 nomes, depois "+N") e os pacotes que seriam removidos (com ⚠). O botão principal é **Instalar**, **Atualizar** (versão do arquivo maior que a instalada) ou **Reinstalar** (mesma versão). Um painel "Detalhes" com a saída do apt só aparece se algo falhar.
+
+**Passos.**
+
+1. `dpkg-deb -f` lê os campos do arquivo; `dpkg --print-architecture` e `--print-foreign-architectures` dizem se a arquitetura é aceita (`all` sempre é); `dpkg-query` informa a versão instalada. As versões são comparadas na ordem do dpkg (época, versão, revisão).
+2. Simulação `apt-get -q -s [--reinstall] install /caminho/arquivo.deb`, junto com a lista de pacotes instalados à mão e a de protegidos. Dependências que não existem nos repositórios aparecem na janela ("Depends: … but it is not installable") e o botão fica desativado.
+3. Bloqueios, sem opção de ignorar: remoção de pacote protegido (lista da seção 3.15), menos de 1 GiB livre, arquitetura não suportada e versão **mais antiga** que a instalada (downgrade não é oferecido). Remoções comuns aparecem na janela e o botão passa a "Instalar mesmo assim" (ou "Atualizar/Reinstalar mesmo assim").
+4. Ao clicar, a simulação é repetida e comparada (SHA256) com a mostrada; se mudou, a janela recalcula e avisa.
+5. `pkexec env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none APT_LISTBUGS_FRONTEND=none apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold [--no-remove] [--reinstall] install /caminho/arquivo.deb`. A janela não fecha enquanto o apt roda.
+
+**Segurança.** Um `.deb` de origem desconhecida executa scripts como root ao ser instalado: a senha pedida pelo polkit é a barreira, e a janela não verifica assinaturas nem a procedência do arquivo. O apt avisa (`N:`) quando o arquivo está numa pasta que o usuário `_apt` não lê (por exemplo dentro de `/home`); ele baixa então como root, o que é esperado.
+
+### 3.18 Limitações conhecidas
+
+- **Secure Boot:** o cadastro só termina no próximo boot, na tela azul do MOK, que a loja não controla. A chave nova só vale para módulos compilados depois do cadastro; se o DKMS já tinha uma chave própria, ela é reaproveitada. O fluxo depende do `mokutil` instalado e não foi testado em uma máquina real com Secure Boot.
+- **.deb:** a loja principal não é recarregada sozinha depois de instalar um `.deb` por essa janela (use "Verificar atualizações" ou reabra a loja). Pacotes `.deb` de outras arquiteturas só são aceitos se a arquitetura estiver habilitada no dpkg.
 - **NVIDIA:** só o pacote `nvidia-driver` (série atual) é oferecido; não há escolha de versões legadas, de `nvidia-open` nem de `nvidia-prime` para notebooks híbridos. Não há botão para remover o driver. A instalação exige o componente `non-free` nas fontes do APT.
 - **NVIDIA:** o módulo é compilado para o kernel em execução. Se o kernel for atualizado depois, o DKMS recompila sozinho para o novo, desde que os cabeçalhos dele estejam instalados (o metapacote `linux-headers-amd64` cuida disso; a loja instala só os do kernel atual).
 - Digitar na busca estando em Atualizações ou Configurações volta para "Todos os apps".
@@ -351,7 +392,8 @@ make CFLAGS="-O2 -Wall -Wextra"       # compila com mais avisos
 | `Name` | `Software Store` | Nome em inglês (fallback). |
 | `Name[pt_BR]` | `Loja de Aplicativos` | Nome em português do Brasil. |
 | `Comment` / `Comment[pt_BR]` | Descrição curta | Texto da dica do item no menu, em cada idioma. |
-| `Exec` | `xfce-store` | Comando executado; o binário precisa estar no `PATH` (`/usr/local/bin` normalmente está). |
+| `MimeType` | `application/vnd.debian.binary-package;application/x-deb;application/x-debian-package;` | Faz a loja aparecer em "Abrir com" para arquivos `.deb`. |
+| `Exec` | `xfce-store %F` | Comando executado; o binário precisa estar no `PATH` (`/usr/local/bin` normalmente está). |
 | `Icon` | `system-software-install` | Ícone do tema, o mesmo usado na janela. |
 | `Terminal` | `false` | Não abre terminal. |
 | `StartupNotify` | `true` | Permite o indicador de carregamento ao abrir pelo menu. |
@@ -416,7 +458,7 @@ Na primeira abertura, responda à configuração inicial com **Continuar**. A pr
 | A loja só oferece a atualização segura | Uma atualização completa removeria pacotes protegidos ou muitos pacotes; veja o motivo na página e resolva no terminal (`sudo apt full-upgrade`) depois de ler a lista. |
 | "O pacote nvidia-driver não foi encontrado" | Ative `non-free` (e `non-free-firmware`) em `/etc/apt/sources.list` ou `/etc/apt/sources.list.d/`, use "Verificar atualizações" e tente de novo. |
 | Cabeçalhos do kernel em execução indisponíveis | Rode "Verificar atualizações", aplique as atualizações, reinicie no kernel novo e tente de novo. |
-| Driver NVIDIA instalado mas não carrega | Reinicie. Com Secure Boot, confira `dkms status` e `mokutil --sb-state`; cadastre a chave com `update-secureboot-policy --new-key`. |
+| Driver NVIDIA instalado mas não carrega | Reinicie. Com Secure Boot, confira `dkms status` e `mokutil --sb-state`; use o botão Chave do Secure Boot… (seção NVIDIA) e conclua o cadastro na tela azul do próximo boot. |
 | Pacotes "mantidos" | Normal no sid durante transições; tente de novo depois de `Verificar atualizações` ou use `apt full-upgrade` no terminal. |
 | Quero proteger mais pacotes | Em `~/.config/xfce-store/config.ini`: `[updates]` e `protected=pacote1;prefixo-*;`. |
 | Aviso de reinício não some | Reinicie o computador; o arquivo `/run/reboot-required` desaparece no boot. |

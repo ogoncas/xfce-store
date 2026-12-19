@@ -6,7 +6,7 @@
 #include <sys/utsname.h>
 #include <sys/statvfs.h>
 
-#define APP_VERSION "1.5"
+#define APP_VERSION "1.7.1"
 #define APP_ID "io.github.xfcestore.Store"   /* replace with an ID under a domain/account you own */
 #define ICON_SZ 40
 #define FLATHUB_URL "https://dl.flathub.org/repo/flathub.flatpakrepo"
@@ -71,6 +71,25 @@ static void i18n_init(const char *lang) {   /* lang: "auto", "en" or "pt" */
         {"Updates", "Atualizações"}, {"Updates (%u)", "Atualizações (%u)"},
         {"Check for updates", "Verificar atualizações"},
         {"Refreshes the package lists (asks for your password) and looks for updates.", "Atualiza a lista de pacotes (pede a senha) e procura atualizações."},
+        {"Install package", "Instalar pacote"}, {"Reading the package…", "Lendo o pacote…"},
+        {"This file is not a valid .deb package.", "Este arquivo não é um pacote .deb válido."},
+        {"Version %s", "Versão %s"}, {"Installed %s → %s", "Instalada %s → %s"},
+        {"Version %s (already installed)", "Versão %s (já instalada)"},
+        {"A newer version (%s) is already installed. Installing an older one (%s) is not offered here.", "Uma versão mais nova (%s) já está instalada. Instalar uma mais antiga (%s) não é oferecido aqui."},
+        {"Size on disk: %s", "Tamanho no disco: %s"}, {"Maintainer: %s", "Mantenedor: %s"},
+        {"This package is for the %s architecture, which this system does not support.", "Este pacote é para a arquitetura %s, que este sistema não suporta."},
+        {"Checking dependencies…", "Verificando dependências…"},
+        {"Cannot install: %s", "Não é possível instalar: %s"}, {"see the details", "veja os detalhes"},
+        {"Installing it would remove protected packages: %s.", "Instalar removeria pacotes protegidos: %s."},
+        {"Not enough free disk space (less than 1 GB).", "Pouco espaço livre em disco (menos de 1 GB)."},
+        {"No additional packages are needed.", "Nenhum pacote adicional é necessário."},
+        {"Dependencies to install (%u): %s", "Dependências a instalar (%u): %s"},
+        {"Will remove: %s", "Vai remover: %s"},
+        {"Reinstall", "Reinstalar"}, {"Install anyway", "Instalar mesmo assim"}, {"Reinstall anyway", "Reinstalar mesmo assim"},
+        {"Close", "Fechar"}, {"Details", "Detalhes"},
+        {"Verifying the installation plan…", "Verificando o plano de instalação…"},
+        {"Done. The package was installed.", "Pronto. O pacote foi instalado."},
+        {"Installation failed. See the details below.", "A instalação falhou. Veja os detalhes abaixo."},
         {"NVIDIA drivers", "Drivers NVIDIA"}, {"Install NVIDIA driver…", "Instalar driver NVIDIA…"},
         {"Install NVIDIA driver", "Instalar driver NVIDIA"},
         {"%s\nDriver installed: version %s. Its future updates arrive with the system updates above.", "%s\nDriver instalado: versão %s. As próximas atualizações dele chegam junto com as do sistema, acima."},
@@ -87,7 +106,21 @@ static void i18n_init(const char *lang) {   /* lang: "auto", "en" or "pt" */
         {"NVIDIA: %u to install or upgrade, %u to remove", "NVIDIA: %u a instalar ou atualizar, %u a remover"},
         {"The driver module is built with DKMS for the running kernel (%s). This can take several minutes; do not turn the computer off.", "O módulo do driver é compilado com DKMS para o kernel em execução (%s). Isso pode levar vários minutos; não desligue o computador."},
         {"The open-source nouveau driver will be disabled. A restart is needed to start using the NVIDIA driver.", "O driver livre nouveau será desativado. É preciso reiniciar para começar a usar o driver NVIDIA."},
-        {"Secure Boot is enabled. The installation runs without questions, so it cannot enroll a signing key and the module may fail to load. Enroll a key first (update-secureboot-policy --new-key) or disable Secure Boot.", "O Secure Boot está ativado. A instalação roda sem perguntas, então não consegue cadastrar uma chave de assinatura e o módulo pode não carregar. Cadastre uma chave antes (update-secureboot-policy --new-key) ou desative o Secure Boot."},
+        {"Secure Boot is enabled. After you confirm, a window will help you register the signing key that lets the module load.", "O Secure Boot está ativado. Depois que você confirmar, uma janela ajudará a cadastrar a chave de assinatura que permite carregar o módulo."},
+        {"Secure Boot key", "Chave do Secure Boot"}, {"Secure Boot key…", "Chave do Secure Boot…"},
+        {"Secure Boot is enabled, so the kernel only loads modules signed with a key that you have registered. The NVIDIA module is built on this computer and signed with a key made for it. Choose a one-time password now: at the next restart a blue screen will ask for it to finish registering the key.", "O Secure Boot está ativado, então o kernel só carrega módulos assinados com uma chave que você cadastrou. O módulo NVIDIA é compilado neste computador e assinado com uma chave feita para ele. Escolha agora uma senha de uso único: na próxima reinicialização uma tela azul vai pedi-la para concluir o cadastro da chave."},
+        {"One-time password", "Senha de uso único"}, {"Repeat the password", "Repita a senha"},
+        {"Use 8 to 16 letters and numbers only. The screen where you will type it uses a US keyboard layout.", "Use de 8 a 16 letras e números, só isso. A tela onde você vai digitá-la usa o teclado no padrão americano."},
+        {"Register key", "Cadastrar chave"}, {"Skip", "Pular"},
+        {"The passwords do not match.", "As senhas não conferem."},
+        {"The password must have 8 to 16 letters and numbers.", "A senha deve ter de 8 a 16 letras e números."},
+        {"Registering the key…", "Cadastrando a chave…"},
+        {"Could not prepare the password.", "Não foi possível preparar a senha."},
+        {"Could not register the key: %s", "Não foi possível cadastrar a chave: %s"},
+        {"The key was queued for registration. Restart the computer after the installation: on the blue \"MOK management\" screen choose Enroll MOK, then Continue, then Yes, type the password you just chose and select Reboot. Until then the NVIDIA module will not load.", "A chave entrou na fila de cadastro. Reinicie o computador depois da instalação: na tela azul \"MOK management\" escolha Enroll MOK, depois Continue, depois Yes, digite a senha que você acabou de escolher e selecione Reboot. Até lá o módulo NVIDIA não vai carregar."},
+        {"The signing key is already registered.", "A chave de assinatura já está cadastrada."},
+        {"The mokutil tool was not found, so the key cannot be registered from here. Install the mokutil package and try again from the Updates page.", "A ferramenta mokutil não foi encontrada, então a chave não pode ser cadastrada por aqui. Instale o pacote mokutil e tente de novo pela página Atualizações."},
+        {"Checking the Secure Boot key…", "Verificando a chave do Secure Boot…"},
         {"The package state changed since the review. Nothing was changed; try again.", "O estado dos pacotes mudou desde a revisão. Nada foi alterado; tente de novo."},
         {"The NVIDIA driver was installed. Restart to start using it.", "O driver NVIDIA foi instalado. Reinicie para começar a usá-lo."}, {"Update", "Atualizar"}, {"Update anyway", "Atualizar mesmo assim"},
         {"Upgrade", "Atualizar"}, {"New", "Novo"}, {"Held back", "Retido"},
@@ -866,6 +899,8 @@ static GPtrArray *nv_packages(const char *release) {
     g_ptr_array_add(v, g_strdup("build-essential"));
     g_ptr_array_add(v, g_strdup("dkms"));
     g_ptr_array_add(v, g_strdup_printf("linux-headers-%s", release));
+    g_ptr_array_add(v, g_strdup("nvidia-settings"));
+    g_ptr_array_add(v, g_strdup("nvidia-smi"));
     return v;
 }
 
@@ -875,6 +910,92 @@ static NvHint nv_hint(const char *err) {
     if (strstr(err, "linux-headers")) return NH_HEADERS;
     if (strstr(err, "Unable to locate package") || strstr(err, "no installation candidate")) return NH_NONFREE;
     return NH_NONE;
+}
+
+/* ---- opening .deb files: the parts that need no GUI ---- */
+#define pkg_installed_ver nv_parse_ver      /* same dpkg-query output: "ii \t<version>" */
+
+/* dpkg's order: epoch first, then upstream version, then Debian revision (after the last '-') */
+static int deb_vcmp(const char *a, const char *b) {
+    const char *ca = strchr(a, ':'), *cb = strchr(b, ':');
+    long long ea = ca ? g_ascii_strtoll(a, NULL, 10) : 0, eb = cb ? g_ascii_strtoll(b, NULL, 10) : 0;
+    if (ea != eb) return ea < eb ? -1 : 1;
+    char *ra = g_strdup(ca ? ca + 1 : a), *rb = g_strdup(cb ? cb + 1 : b);
+    char *da = strrchr(ra, '-'), *db = strrchr(rb, '-');
+    if (da) *da++ = 0;
+    if (db) *db++ = 0;
+    int r = ver_cmp(ra, rb);
+    if (!r) r = ver_cmp(da ? da : "", db ? db : "");
+    g_free(ra); g_free(rb);
+    return r < 0 ? -1 : r > 0;
+}
+
+typedef struct { char *name, *ver, *arch, *maint, *summary; guint64 size_kb; } DebInfo;
+typedef enum { DM_NEW, DM_UPDATE, DM_SAME, DM_OLDER } DebMode;
+
+static void deb_info_free(DebInfo *d) {
+    if (!d) return;
+    g_free(d->name); g_free(d->ver); g_free(d->arch); g_free(d->maint); g_free(d->summary); g_free(d);
+}
+
+static void set_once(char **dst, char *val) { if (*dst) g_free(val); else *dst = val; }
+
+/* Output of: dpkg-deb -f <file> Package Version Architecture Installed-Size Maintainer Description
+   NULL unless there is at least a package name and a version.  Only the first line of the description is kept. */
+static DebInfo *deb_parse_control(const char *out) {
+    DebInfo *d = g_new0(DebInfo, 1);
+    char **l = g_strsplit(out, "\n", -1);
+    for (int i = 0; l[i]; i++) {
+        const char *s = l[i], *c = strchr(s, ':');
+        if (!*s || *s == ' ' || *s == '\t' || !c) continue;   /* continuation lines belong to the long description */
+        char *key = g_strndup(s, c - s), *val = g_strstrip(g_strdup(c + 1));
+        if (!g_ascii_strcasecmp(key, "Package")) set_once(&d->name, val);
+        else if (!g_ascii_strcasecmp(key, "Version")) set_once(&d->ver, val);
+        else if (!g_ascii_strcasecmp(key, "Architecture")) set_once(&d->arch, val);
+        else if (!g_ascii_strcasecmp(key, "Maintainer")) set_once(&d->maint, val);
+        else if (!g_ascii_strcasecmp(key, "Description")) set_once(&d->summary, val);
+        else if (!g_ascii_strcasecmp(key, "Installed-Size")) { d->size_kb = g_ascii_strtoull(val, NULL, 10); g_free(val); }
+        else g_free(val);
+        g_free(key);
+    }
+    g_strfreev(l);
+    if (!d->name || !d->ver || !*d->name || !*d->ver) { deb_info_free(d); return NULL; }
+    return d;
+}
+
+/* installed: NULL when the package is not installed */
+static DebMode deb_mode(const char *installed, const char *file_ver) {
+    if (!installed) return DM_NEW;
+    int c = deb_vcmp(file_ver, installed);
+    return c > 0 ? DM_UPDATE : c == 0 ? DM_SAME : DM_OLDER;
+}
+
+/* native: dpkg --print-architecture; foreign: dpkg --print-foreign-architectures (one per line) */
+static gboolean deb_arch_ok(const char *arch, const char *native, const char *foreign) {
+    if (!arch || !*arch) return FALSE;
+    if (!strcmp(arch, "all") || !g_strcmp0(arch, native)) return TRUE;
+    gboolean ok = FALSE;
+    char **l = g_strsplit_set(foreign ? foreign : "", " \t\r\n", -1);
+    for (int i = 0; l[i]; i++) if (!strcmp(l[i], arch)) ok = TRUE;
+    g_strfreev(l);
+    return ok;
+}
+
+/* The "Depends: x but it is not installable" lines of a failed simulation (at most 3, one per line); NULL if none. */
+static char *deb_unmet(const char *out) {
+    GString *g = g_string_new(NULL); guint n = 0; gboolean in = FALSE;
+    char **l = g_strsplit(out, "\n", -1);
+    for (int i = 0; l[i] && n < 3; i++) {
+        if (g_str_has_prefix(l[i], "The following packages have unmet dependencies")) { in = TRUE; continue; }
+        if (!in) continue;
+        if (*l[i] != ' ') { if (n) break; else continue; }
+        if (strstr(l[i], "Depends:") || strstr(l[i], "Breaks:") || strstr(l[i], "Conflicts:")) {
+            if (n++) g_string_append_c(g, '\n');
+            g_string_append(g, g_strstrip(l[i]));
+        }
+    }
+    g_strfreev(l);
+    return n ? g_string_free(g, FALSE) : (g_string_free(g, TRUE), NULL);
 }
 
 /* ===== END updates logic ===== */
@@ -899,7 +1020,7 @@ typedef struct {
     guint upd_gen;
     gboolean has_apt, checking, fp_err, never_remove, reboot_dismissed;
     /* NVIDIA section of the updates page */
-    GtkWidget *nv_box, *nv_lbl, *nv_btn;
+    GtkWidget *nv_box, *nv_lbl, *nv_btn, *nv_sb_btn;
     char *nv_gpu, *nv_ver;                      /* detected GPU (NULL: none), installed nvidia-driver version (NULL: none) */
     gboolean nv_reboot;                         /* the driver was installed in this session */
 } App;
@@ -952,6 +1073,18 @@ static void run_ex(App *a, const char *const *argv, DoneFn fn, gpointer ud, gboo
     g_subprocess_communicate_utf8_async(p, NULL, NULL, job_done, j);
 }
 #define run(a, v, f, u) run_ex(a, v, f, u, FALSE)
+
+/* Same, but writes input to the command's stdin (a secret that must not appear in the command line). */
+static void run_stdin(App *a, const char *const *argv, const char *input, DoneFn fn, gpointer ud) {
+    GError *e = NULL; busy_add(a, 1);
+    GSubprocessLauncher *l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDIN_PIPE |
+                                                       G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_MERGE);
+    GSubprocess *p = g_subprocess_launcher_spawnv(l, argv, &e);
+    g_object_unref(l);
+    if (!p) { log_append(a, e->message); g_error_free(e); fn(a, FALSE, "", ud); return; }
+    Job *j = g_new0(Job, 1); j->a = a; j->fn = fn; j->ud = ud; j->p = p;
+    g_subprocess_communicate_utf8_async(p, input, NULL, job_done, j);
+}
 
 static Entry *selected(App *a) {
     GtkTreeModel *m; GtkTreeIter it; Entry *e = NULL;
@@ -1393,6 +1526,7 @@ static void upd_buttons(App *a) {
     gtk_widget_set_sensitive(a->upd_btn, idle && sel);
     gtk_widget_set_sensitive(a->upd_chk_btn, idle);
     if (a->nv_btn) gtk_widget_set_sensitive(a->nv_btn, idle && a->has_apt && !a->nv_ver);
+    if (a->nv_sb_btn) gtk_widget_set_sensitive(a->nv_sb_btn, idle && a->has_apt);
 }
 
 static void upd_render(App *a) {
@@ -1810,6 +1944,7 @@ static void nv_render(App *a) {
         : g_strdup_printf(_("%s\nThe proprietary driver (nvidia-driver) is not installed."), a->nv_gpu);
     gtk_label_set_text(GTK_LABEL(a->nv_lbl), t); g_free(t);
     gtk_button_set_label(GTK_BUTTON(a->nv_btn), a->nv_ver ? _("Installed") : _("Install NVIDIA driver…"));
+    gtk_widget_set_visible(a->nv_sb_btn, secure_boot_on());     /* registering the key is only about Secure Boot */
     upd_buttons(a);
 }
 
@@ -1828,6 +1963,187 @@ static void nv_init(App *a) {                       /* called once, after the wi
     g_free(a->nv_gpu); a->nv_gpu = nv_detect("/sys/bus/pci/devices");
     nv_render(a);
     if (a->nv_gpu && a->has_apt) nv_query(a);
+}
+
+/* ---- Secure Boot: registering the DKMS signing key (MOK) ----
+   With Secure Boot on, the kernel only loads modules signed with a key that shim knows.  DKMS signs what it builds
+   with /var/lib/dkms/mok.key; its certificate (mok.pub) has to be enrolled through the firmware's MOK manager, which
+   asks for a one-time password at the next boot.  Nothing can be asked during an unattended apt run, so this window
+   collects the password first.  One pkexec then creates the key if it is missing and queues the enrollment
+   (mokutil --import, with a password hash made by openssl: the password itself never appears in a command line). */
+#define DKMS_PUB "/var/lib/dkms/mok.pub"
+typedef void (*SbDone)(gpointer ud, gboolean proceed);
+typedef struct { SbDone done; gpointer ud; gboolean force; } SbCheck;
+typedef struct {
+    App *a; GtkWidget *dlg, *pw1, *pw2, *msg, *form, *reg, *skip;
+    SbDone done; gpointer ud; char *hashfile;
+    gboolean working, registered;
+} Sb;
+
+static void sb_finish(Sb *sb, gboolean proceed) {
+    SbDone done = sb->done; gpointer ud = sb->ud;
+    gtk_widget_destroy(sb->dlg);
+    g_free(sb->hashfile); g_free(sb);
+    if (done) done(ud, proceed);
+}
+
+static void sb_say(Sb *sb, const char *t) { gtk_label_set_text(GTK_LABEL(sb->msg), t); gtk_widget_show(sb->msg); }
+
+static void sb_working(Sb *sb, gboolean on) {
+    sb->working = on;
+    gtk_widget_set_sensitive(sb->form, !on);
+    gtk_widget_set_sensitive(sb->reg, !on);
+}
+
+static char *last_line(const char *out) {           /* the last non-empty line: where tools put their error */
+    char **l = g_strsplit(out, "\n", -1); char *r = NULL;
+    for (int i = 0; l[i]; i++) if (*g_strstrip(l[i])) { g_free(r); r = g_strdup(l[i]); }
+    g_strfreev(l);
+    return r ? r : g_strdup("?");
+}
+
+static void on_sb_import(App *a, gboolean ok, const char *out, gpointer u) {
+    Sb *sb = u; busy_add(a, -1);
+    g_unlink(sb->hashfile);
+    log_append(a, out);
+    if (ok) {
+        sb->registered = TRUE;
+        sb_say(sb, _("The key was queued for registration. Restart the computer after the installation: on the blue \"MOK management\" screen choose Enroll MOK, then Continue, then Yes, type the password you just chose and select Reboot. Until then the NVIDIA module will not load."));
+        gtk_widget_hide(sb->form); gtk_widget_hide(sb->skip);
+        gtk_button_set_label(GTK_BUTTON(sb->reg), _("Continue"));
+    } else {
+        char *l = last_line(out), *m = g_strdup_printf(_("Could not register the key: %s"), l);
+        sb_say(sb, m); g_free(m); g_free(l);
+    }
+    sb_working(sb, FALSE);
+}
+
+static void on_sb_hash(App *a, gboolean ok, const char *out, gpointer u) {
+    Sb *sb = u; busy_add(a, -1);
+    char *h = g_strstrip(g_strdup(out));
+    if (!ok || !g_str_has_prefix(h, "$6$") || strpbrk(h, " \t\r\n") || strlen(h) > 200) {
+        sb_say(sb, _("Could not prepare the password."));
+        sb_working(sb, FALSE); g_free(h); return;
+    }
+    g_free(sb->hashfile);
+    sb->hashfile = g_build_filename(g_get_user_runtime_dir(), "xfce-store-mok.hash", NULL);
+    char *content = g_strdup_printf("%s\n", h);
+    GError *e = NULL;
+    if (!g_file_set_contents(sb->hashfile, content, -1, &e)) {
+        sb_say(sb, e->message); g_error_free(e); sb_working(sb, FALSE);
+    } else {
+        g_chmod(sb->hashfile, 0600);
+        static const char script[] =
+            "set -e; dir=/var/lib/dkms; mkdir -p \"$dir\"\n"
+            "if [ ! -e \"$dir/mok.key\" ] || [ ! -e \"$dir/mok.pub\" ]; then\n"
+            "  umask 077\n"
+            "  openssl req -new -x509 -nodes -utf8 -sha256 -days 36500 -batch -newkey rsa:2048 -keyout \"$dir/mok.key\" "
+            "-outform DER -out \"$dir/mok.pub\" -subj \"/CN=$2 DKMS module signing key/\" "
+            "-addext basicConstraints=critical,CA:FALSE -addext keyUsage=digitalSignature "
+            "-addext extendedKeyUsage=codeSigning,1.3.6.1.4.1.2312.16.1.2 -addext subjectKeyIdentifier=hash\n"
+            "  chmod 644 \"$dir/mok.pub\"\n"
+            "fi\n"
+            "mokutil --import \"$dir/mok.pub\" --hash-file \"$1\"\n";
+        const char *v[] = {"pkexec", "sh", "-c", script, "sh", sb->hashfile, g_get_host_name(), NULL};
+        run_ex(a, v, on_sb_import, sb, FALSE);
+    }
+    g_free(content); g_free(h);
+}
+
+static void sb_register(Sb *sb) {
+    const char *p1 = gtk_entry_get_text(GTK_ENTRY(sb->pw1)), *p2 = gtk_entry_get_text(GTK_ENTRY(sb->pw2));
+    if (strcmp(p1, p2)) { sb_say(sb, _("The passwords do not match.")); return; }
+    gsize n = strlen(p1); gboolean okc = n >= 8 && n <= 16;
+    for (gsize i = 0; okc && i < n; i++) if (!g_ascii_isalnum(p1[i])) okc = FALSE;
+    if (!okc) { sb_say(sb, _("The password must have 8 to 16 letters and numbers.")); return; }
+    sb_say(sb, _("Registering the key…")); sb_working(sb, TRUE);
+    static const char *const v[] = {"openssl", "passwd", "-6", "-stdin", NULL};
+    char *in = g_strdup_printf("%s\n", p1);
+    run_stdin(sb->a, v, in, on_sb_hash, sb);
+    g_free(in);
+}
+
+static void on_sb_response(GtkDialog *d, int resp, Sb *sb) {
+    if (sb->working) return;                         /* pkexec is running: wait for it */
+    if (resp == GTK_RESPONSE_APPLY) { if (sb->registered) sb_finish(sb, TRUE); else sb_register(sb); }
+    else if (resp == GTK_RESPONSE_REJECT) sb_finish(sb, TRUE);   /* skip: go on without registering */
+    else sb_finish(sb, FALSE);                                    /* cancel */
+}
+
+static void sb_open(App *a, SbDone done, gpointer ud) {
+    Sb *sb = g_new0(Sb, 1); sb->a = a; sb->done = done; sb->ud = ud;
+    sb->dlg = gtk_dialog_new_with_buttons(_("Secure Boot key"), GTK_WINDOW(a->win), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        _("Cancel"), GTK_RESPONSE_CANCEL, NULL);
+    sb->skip = gtk_dialog_add_button(GTK_DIALOG(sb->dlg), _("Skip"), GTK_RESPONSE_REJECT);
+    sb->reg = gtk_dialog_add_button(GTK_DIALOG(sb->dlg), _("Register key"), GTK_RESPONSE_APPLY);
+    gtk_style_context_add_class(gtk_widget_get_style_context(sb->reg), "suggested-action");
+    gtk_window_set_default_size(GTK_WINDOW(sb->dlg), 480, -1);
+    gtk_container_set_border_width(GTK_CONTAINER(sb->dlg), 12);
+    GtkWidget *box = gtk_dialog_get_content_area(GTK_DIALOG(sb->dlg));
+    gtk_box_set_spacing(GTK_BOX(box), 8);
+    GtkWidget *info = gtk_label_new(_("Secure Boot is enabled, so the kernel only loads modules signed with a key that you have registered. The NVIDIA module is built on this computer and signed with a key made for it. Choose a one-time password now: at the next restart a blue screen will ask for it to finish registering the key."));
+    gtk_label_set_xalign(GTK_LABEL(info), 0); gtk_label_set_line_wrap(GTK_LABEL(info), TRUE); gtk_label_set_max_width_chars(GTK_LABEL(info), 60);
+    gtk_box_pack_start(GTK_BOX(box), info, FALSE, FALSE, 0);
+    sb->form = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    sb->pw1 = gtk_entry_new(); sb->pw2 = gtk_entry_new();
+    GtkWidget *es[] = {sb->pw1, sb->pw2};
+    const char *ph[] = {_("One-time password"), _("Repeat the password")};
+    for (int i = 0; i < 2; i++) {
+        gtk_entry_set_visibility(GTK_ENTRY(es[i]), FALSE);
+        gtk_entry_set_max_length(GTK_ENTRY(es[i]), 16);
+        gtk_entry_set_placeholder_text(GTK_ENTRY(es[i]), ph[i]);
+        gtk_entry_set_activates_default(GTK_ENTRY(es[i]), TRUE);
+        gtk_box_pack_start(GTK_BOX(sb->form), es[i], FALSE, FALSE, 0);
+    }
+    GtkWidget *hint = gtk_label_new(_("Use 8 to 16 letters and numbers only. The screen where you will type it uses a US keyboard layout."));
+    gtk_label_set_xalign(GTK_LABEL(hint), 0); gtk_label_set_line_wrap(GTK_LABEL(hint), TRUE); gtk_label_set_max_width_chars(GTK_LABEL(hint), 60);
+    gtk_style_context_add_class(gtk_widget_get_style_context(hint), "dim-label");
+    gtk_box_pack_start(GTK_BOX(sb->form), hint, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), sb->form, FALSE, FALSE, 0);
+    sb->msg = gtk_label_new(NULL);
+    gtk_label_set_xalign(GTK_LABEL(sb->msg), 0); gtk_label_set_line_wrap(GTK_LABEL(sb->msg), TRUE); gtk_label_set_max_width_chars(GTK_LABEL(sb->msg), 60);
+    gtk_box_pack_start(GTK_BOX(box), sb->msg, FALSE, FALSE, 0);
+    gtk_dialog_set_default_response(GTK_DIALOG(sb->dlg), GTK_RESPONSE_APPLY);
+    g_signal_connect(sb->dlg, "response", G_CALLBACK(on_sb_response), sb);
+    gtk_widget_show_all(sb->dlg);
+    gtk_widget_hide(sb->msg);
+}
+
+static void on_sb_test(App *a, gboolean ok, const char *out, gpointer u) {
+    SbCheck *c = u; busy_add(a, -1);
+    /* mokutil --test-key is backwards: it exits 0 when the key is NOT enrolled yet (it could be enrolled) and 1 when it
+       already is, so the message (LC_ALL=C) decides, not the exit code. */
+    gboolean enrolled = out && strstr(out, "is already enrolled") != NULL;
+    (void)ok;
+    SbDone done = c->done; gpointer ud = c->ud; gboolean force = c->force; g_free(c);
+    if (enrolled) {
+        if (force) nv_message(a, GTK_MESSAGE_INFO, _("The signing key is already registered."));
+        if (done) done(ud, TRUE);
+        return;
+    }
+    sb_open(a, done, ud);
+}
+
+/* Is the DKMS key already known to shim?  If not, show the registration window.  done(ud, proceed) tells the caller
+   whether to go on.  force: also say so when there is nothing to do (the button of the updates page). */
+static void sb_check(App *a, SbDone done, gpointer ud, gboolean force) {
+    if (!have("mokutil")) {
+        nv_message(a, GTK_MESSAGE_WARNING, _("The mokutil tool was not found, so the key cannot be registered from here. Install the mokutil package and try again from the Updates page."));
+        if (done) done(ud, TRUE);
+        return;
+    }
+    SbCheck *c = g_new0(SbCheck, 1); c->done = done; c->ud = ud; c->force = force;
+    set_status(a, _("Checking the Secure Boot key…"));
+    static const char *const v[] = {"mokutil", "--test-key", DKMS_PUB, NULL};
+    run_ex(a, v, on_sb_test, c, TRUE);
+}
+
+static void nv_sb_standalone_done(gpointer ud, gboolean proceed) { App *a = ud; a->acting = FALSE; upd_render(a); }
+
+static void on_nv_sb(GtkButton *b, App *a) {
+    if (a->acting) return;
+    a->acting = TRUE; upd_buttons(a);
+    sb_check(a, nv_sb_standalone_done, a, TRUE);
 }
 
 /* review dialog; TRUE when the user confirms */
@@ -1854,7 +2170,7 @@ static gboolean nv_confirm(App *a, AptPlan *p) {
     g_string_append_printf(warn, _("The driver module is built with DKMS for the running kernel (%s). This can take several minutes; do not turn the computer off."), un.release);
     g_string_append_printf(warn, "\n• %s\n", _("The open-source nouveau driver will be disabled. A restart is needed to start using the NVIDIA driver."));
     if (secure_boot_on())
-        g_string_append_printf(warn, "⚠ %s\n", _("Secure Boot is enabled. The installation runs without questions, so it cannot enroll a signing key and the module may fail to load. Enroll a key first (update-secureboot-policy --new-key) or disable Secure Boot."));
+        g_string_append_printf(warn, "⚠ %s\n", _("Secure Boot is enabled. After you confirm, a window will help you register the signing key that lets the module load."));
     gboolean risky = p->remv->len > 0;
     GtkWidget *d = gtk_dialog_new_with_buttons(_("Install NVIDIA driver"), GTK_WINDOW(a->win), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
         _("Cancel"), GTK_RESPONSE_CANCEL, _("Install"), GTK_RESPONSE_OK, NULL);
@@ -1932,6 +2248,19 @@ static void nv_sim_argv(Nv *nv, GPtrArray *v) {     /* apt-get -q -s install <pa
     g_ptr_array_add(v, NULL);
 }
 
+static void nv_verify(Nv *nv) {                    /* second simulation, compared with the reviewed one */
+    App *a = nv->a;
+    set_status(a, _("Verifying the NVIDIA installation plan…"));
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free); nv_sim_argv(nv, v);
+    run_ex(a, (const char *const *)v->pdata, on_nv_verify, nv, TRUE);
+    g_ptr_array_unref(v);
+}
+
+static void nv_after_sb(gpointer ud, gboolean proceed) {
+    Nv *nv = ud;
+    if (proceed) nv_verify(nv); else nv_end(nv);
+}
+
 static void nv_planned(Nv *nv) {                    /* the three queries have answered */
     App *a = nv->a; struct utsname un; uname(&un);
     AptPlan *p = plan_parse(nv->out[NQ_SIM] ? nv->out[NQ_SIM] : "", nv->ok[NQ_SIM]);
@@ -1967,10 +2296,8 @@ static void nv_planned(Nv *nv) {                    /* the three queries have an
     gboolean go = nv_confirm(a, p);
     plan_free(p);
     if (!go) { nv_end(nv); return; }
-    set_status(a, _("Verifying the NVIDIA installation plan…"));
-    GPtrArray *v = g_ptr_array_new_with_free_func(g_free); nv_sim_argv(nv, v);
-    run_ex(a, (const char *const *)v->pdata, on_nv_verify, nv, TRUE);
-    g_ptr_array_unref(v);
+    if (secure_boot_on()) sb_check(a, nv_after_sb, nv, FALSE);     /* the key has to exist before DKMS builds the module */
+    else nv_verify(nv);
 }
 
 static void on_nv_q(App *a, gboolean ok, const char *out, gpointer u) {
@@ -2038,12 +2365,17 @@ static GtkWidget *build_updates_page(App *a) {
     gtk_label_set_xalign(GTK_LABEL(a->nv_lbl), 0); gtk_label_set_line_wrap(GTK_LABEL(a->nv_lbl), TRUE);
     a->nv_btn = gtk_button_new_with_label(_("Install NVIDIA driver…"));
     gtk_widget_set_halign(a->nv_btn, GTK_ALIGN_START);
+    a->nv_sb_btn = gtk_button_new_with_label(_("Secure Boot key…"));
+    GtkWidget *nvrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_box_pack_start(GTK_BOX(nvrow), a->nv_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(nvrow), a->nv_sb_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(a->nv_box), nvh, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(a->nv_box), a->nv_lbl, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(a->nv_box), a->nv_btn, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(a->nv_box), nvrow, FALSE, FALSE, 0);
     gtk_widget_show_all(a->nv_box); gtk_widget_set_no_show_all(a->nv_box, TRUE); gtk_widget_hide(a->nv_box);
     gtk_box_pack_start(GTK_BOX(box), a->nv_box, FALSE, FALSE, 0);
     g_signal_connect(a->nv_btn, "clicked", G_CALLBACK(on_nv_install), a);
+    g_signal_connect(a->nv_sb_btn, "clicked", G_CALLBACK(on_nv_sb), a);
 
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     a->upd_chk_btn = gtk_button_new_with_label(_("Check for updates"));
@@ -2530,16 +2862,376 @@ static void activate(GtkApplication *gapp, gpointer d) {
     if (!a->setup_done && !a->has_fp) show_setup(a);   /* with flatpak, on_remotes opens it */
 }
 
+/* ---------- opening .deb files ----------
+   "xfce-store file.deb" (or "Open with" in the file manager) shows a small window, without the rest of the store:
+   the essentials of the package and one button, Install or Update.  Dependencies are resolved by apt itself
+   (apt-get install /path/file.deb pulls them from the repositories).  The safety steps are those of the updates:
+   a simulation first, protected packages are never removed, the simulation is repeated and compared right before
+   installing, and apt runs without questions.  Downgrades are not offered. */
+typedef struct DebWin DebWin;
+typedef void (*DwFn)(DebWin *dw, gboolean ok, const char *out, gpointer ud);
+struct DebWin {
+    GtkWidget *win, *name_l, *ver_l, *desc_l, *meta_l, *plan_l, *warn_l, *prog, *status, *btn, *close, *exp, *log;
+    char *path, *inst_ver, *sig, *native, *foreign, *notice;
+    DebInfo *info; DebMode mode;
+    char *out[4]; gboolean ok[4];                    /* answers of the batch of queries that is running */
+    void (*batch_done)(DebWin *);
+    int refs, pending; guint pulse;
+    gboolean dead, installing, no_removals;
+};
+typedef struct { DebWin *dw; DwFn fn; gpointer ud; GSubprocess *p; } DwJob;
+
+static void dw_unref(DebWin *dw) {
+    if (--dw->refs > 0) return;
+    for (int i = 0; i < 4; i++) g_free(dw->out[i]);
+    g_free(dw->path); g_free(dw->inst_ver); g_free(dw->sig); g_free(dw->native); g_free(dw->foreign); g_free(dw->notice);
+    deb_info_free(dw->info); g_free(dw);
+}
+
+static void dw_job_done(GObject *o, GAsyncResult *r, gpointer d) {
+    DwJob *j = d; char *out = NULL;
+    g_subprocess_communicate_utf8_finish(G_SUBPROCESS(o), r, &out, NULL, NULL);
+    if (!j->dw->dead) j->fn(j->dw, g_subprocess_get_successful(j->p), out ? out : "", j->ud);
+    g_free(out); g_object_unref(j->p);
+    DebWin *dw = j->dw; g_free(j); dw_unref(dw);
+}
+
+/* Each running command holds a reference, so closing the window never leaves a callback with a dead pointer. */
+static void dw_run(DebWin *dw, const char *const *argv, gboolean c_locale, DwFn fn, gpointer ud) {
+    GError *e = NULL;
+    GSubprocessLauncher *l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDIN_PIPE |
+                                                       G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_MERGE);
+    if (c_locale) g_subprocess_launcher_setenv(l, "LC_ALL", "C", TRUE);
+    GSubprocess *p = g_subprocess_launcher_spawnv(l, argv, &e);
+    g_object_unref(l);
+    dw->refs++;
+    if (!p) { fn(dw, FALSE, e->message, ud); g_error_free(e); dw_unref(dw); return; }
+    DwJob *j = g_new0(DwJob, 1); j->dw = dw; j->fn = fn; j->ud = ud; j->p = p;
+    g_subprocess_communicate_utf8_async(p, NULL, NULL, dw_job_done, j);
+}
+
+static gboolean dw_pulse(gpointer d) { gtk_progress_bar_pulse(GTK_PROGRESS_BAR(((DebWin *)d)->prog)); return TRUE; }
+
+static void dw_busy(DebWin *dw, gboolean on) {
+    gtk_widget_set_visible(dw->prog, on);
+    if (on && !dw->pulse) dw->pulse = g_timeout_add(100, dw_pulse, dw);
+    if (!on && dw->pulse) { g_source_remove(dw->pulse); dw->pulse = 0; }
+}
+
+static void dw_status(DebWin *dw, const char *t) { gtk_label_set_text(GTK_LABEL(dw->status), t); }
+
+static void dw_warn(DebWin *dw, const char *t) {
+    gtk_label_set_text(GTK_LABEL(dw->warn_l), t ? t : "");
+    gtk_widget_set_visible(dw->warn_l, t && *t);
+}
+
+static void dw_block(DebWin *dw, const char *why) {          /* nothing can be installed: say why */
+    dw_busy(dw, FALSE); dw_status(dw, "");
+    dw_warn(dw, why);
+    gtk_widget_set_sensitive(dw->btn, FALSE);
+}
+
+static void on_dw_q(DebWin *dw, gboolean ok, const char *out, gpointer ud) {
+    int w = GPOINTER_TO_INT(ud);
+    g_free(dw->out[w]); dw->out[w] = g_strdup(out); dw->ok[w] = ok;
+    if (--dw->pending == 0) dw->batch_done(dw);
+}
+
+static void dw_batch_start(DebWin *dw, void (*done)(DebWin *)) {
+    for (int i = 0; i < 4; i++) { g_free(dw->out[i]); dw->out[i] = NULL; dw->ok[i] = FALSE; }
+    dw->batch_done = done; dw->pending = 1;                  /* the extra 1 is released by dw_batch_end() */
+}
+static void dw_q(DebWin *dw, int which, const char *const *argv) {
+    dw->pending++;                                           /* counted before the spawn: a failed spawn answers at once */
+    dw_run(dw, argv, TRUE, on_dw_q, GINT_TO_POINTER(which));
+}
+static void dw_batch_end(DebWin *dw) { if (--dw->pending == 0) dw->batch_done(dw); }
+
+static void dw_sim_argv(DebWin *dw, GPtrArray *v) {         /* apt-get -q -s [--reinstall] install /path/file.deb */
+    g_ptr_array_add(v, g_strdup("apt-get")); g_ptr_array_add(v, g_strdup("-q")); g_ptr_array_add(v, g_strdup("-s"));
+    if (dw->mode == DM_SAME) g_ptr_array_add(v, g_strdup("--reinstall"));
+    g_ptr_array_add(v, g_strdup("install")); g_ptr_array_add(v, g_strdup(dw->path));
+    g_ptr_array_add(v, NULL);
+}
+
+static const char *dw_verb(DebWin *dw, gboolean anyway) {
+    if (dw->mode == DM_UPDATE) return anyway ? _("Update anyway") : _("Update");
+    if (dw->mode == DM_SAME) return anyway ? _("Reinstall anyway") : _("Reinstall");
+    return anyway ? _("Install anyway") : _("Install");
+}
+
+static void on_dw_done(DebWin *dw, gboolean ok, const char *out, gpointer ud) {
+    dw_busy(dw, FALSE); dw->installing = FALSE;
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(dw->log)), out, -1);
+    if (ok) {
+        dw_status(dw, _("Done. The package was installed."));
+        gtk_widget_hide(dw->btn);
+        gtk_button_set_label(GTK_BUTTON(dw->close), _("Close"));
+    } else {
+        dw_status(dw, _("Installation failed. See the details below."));
+        gtk_widget_show(dw->exp); gtk_expander_set_expanded(GTK_EXPANDER(dw->exp), TRUE);
+        gtk_widget_set_sensitive(dw->btn, TRUE);
+    }
+    gtk_widget_set_sensitive(dw->close, TRUE);
+}
+
+static void dw_apt_step(DebWin *dw) {
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free);
+    const char *head[] = {"pkexec", "env", UPD_ENV[0], UPD_ENV[1], UPD_ENV[2], "apt-get", "-y",
+                          "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", NULL};
+    for (int i = 0; head[i]; i++) g_ptr_array_add(v, g_strdup(head[i]));
+    if (dw->no_removals) g_ptr_array_add(v, g_strdup("--no-remove"));
+    if (dw->mode == DM_SAME) g_ptr_array_add(v, g_strdup("--reinstall"));
+    g_ptr_array_add(v, g_strdup("install")); g_ptr_array_add(v, g_strdup(dw->path));
+    g_ptr_array_add(v, NULL);
+    char *t = g_strdup_printf(_("Installing %s…"), dw->info->name); dw_status(dw, t); g_free(t);
+    dw_run(dw, (const char *const *)v->pdata, FALSE, on_dw_done, NULL);
+    g_ptr_array_unref(v);
+}
+
+static void dw_start_b(DebWin *dw);
+
+static void on_dw_verify(DebWin *dw, gboolean ok, const char *out, gpointer ud) {
+    AptPlan *now = plan_parse(out, ok); char *sig = plan_signature(now);
+    gboolean same = now->ok && !strcmp(sig, dw->sig);
+    g_free(sig); plan_free(now);
+    if (!same) {                                     /* something changed since the user looked: show the new plan */
+        dw->installing = FALSE; gtk_widget_set_sensitive(dw->close, TRUE);
+        g_free(dw->notice); dw->notice = g_strdup(_("The package state changed since the review. Nothing was changed; try again."));
+        dw_start_b(dw);
+        return;
+    }
+    dw_apt_step(dw);
+}
+
+static void on_dw_install(GtkButton *b, DebWin *dw) {
+    if (dw->installing || !dw->info || !dw->sig) return;
+    dw->installing = TRUE;
+    gtk_widget_set_sensitive(dw->btn, FALSE); gtk_widget_set_sensitive(dw->close, FALSE);
+    dw_busy(dw, TRUE); dw_status(dw, _("Verifying the installation plan…"));
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free); dw_sim_argv(dw, v);
+    dw_run(dw, (const char *const *)v->pdata, TRUE, on_dw_verify, NULL);
+    g_ptr_array_unref(v);
+}
+
+static void dw_b_done(DebWin *dw) {                  /* simulation, manual and protected sets are in */
+    dw_busy(dw, FALSE); dw_status(dw, dw->notice ? dw->notice : "");
+    g_free(dw->notice); dw->notice = NULL;
+    struct utsname un; uname(&un);
+    AptPlan *p = plan_parse(dw->out[0] ? dw->out[0] : "", dw->ok[0]);
+    if (!p->ok) {
+        char *un_t = deb_unmet(dw->out[0] ? dw->out[0] : "");
+        char *m = g_strdup_printf(_("Cannot install: %s"), un_t ? un_t : p->err ? p->err : _("see the details"));
+        dw_warn(dw, m); g_free(m); g_free(un_t);
+        gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(dw->log)), dw->out[0] ? dw->out[0] : "", -1);
+        gtk_widget_show(dw->exp);
+        gtk_widget_set_sensitive(dw->btn, FALSE);
+        plan_free(p); return;
+    }
+    GHashTable *prot = prot_set_parse(dw->out[2] ? dw->out[2] : ""), *manual = name_set_parse(dw->out[1] ? dw->out[1] : "");
+    plan_classify(p, prot, manual, NULL, un.release);
+    g_hash_table_destroy(prot); g_hash_table_destroy(manual);
+    if (p->n_prot) {
+        char *n = protected_names(p), *m = g_strdup_printf(_("Installing it would remove protected packages: %s."), n);
+        dw_warn(dw, m); g_free(m); g_free(n); plan_free(p);
+        gtk_widget_set_sensitive(dw->btn, FALSE); return;
+    }
+    if (low_disk_space()) {
+        dw_warn(dw, _("Not enough free disk space (less than 1 GB)."));
+        plan_free(p); gtk_widget_set_sensitive(dw->btn, FALSE); return;
+    }
+    g_ptr_array_sort(p->inst, cmp_aptpkg);
+    GString *deps = g_string_new(NULL); guint nd = 0;       /* everything apt adds besides the file itself */
+    for (guint i = 0; i < p->inst->len; i++) {
+        AptPkg *x = p->inst->pdata[i];
+        if (!strcmp(x->name, dw->info->name)) continue;
+        if (nd++ < 6) { if (deps->len) g_string_append(deps, ", "); g_string_append(deps, x->name); }
+    }
+    if (nd > 6) g_string_append_printf(deps, " (+%u)", nd - 6);
+    if (nd) { char *t = g_strdup_printf(_("Dependencies to install (%u): %s"), nd, deps->str); gtk_label_set_text(GTK_LABEL(dw->plan_l), t); g_free(t); }
+    else gtk_label_set_text(GTK_LABEL(dw->plan_l), _("No additional packages are needed."));
+    g_string_free(deps, TRUE);
+    gtk_widget_show(dw->plan_l);
+    if (p->remv->len) {
+        GString *r = g_string_new(NULL);
+        for (guint i = 0; i < p->remv->len; i++) {
+            AptRm *x = p->remv->pdata[i];
+            if (i < 8) { if (r->len) g_string_append(r, ", "); g_string_append(r, x->name); }
+        }
+        if (p->remv->len > 8) g_string_append_printf(r, " (+%u)", p->remv->len - 8);
+        char *m = g_strdup_printf("⚠ %s", r->str);
+        char *w = g_strdup_printf(_("Will remove: %s"), m); dw_warn(dw, w); g_free(w); g_free(m); g_string_free(r, TRUE);
+    } else dw_warn(dw, NULL);
+    g_free(dw->sig); dw->sig = plan_signature(p); dw->no_removals = !p->remv->len;
+    gtk_button_set_label(GTK_BUTTON(dw->btn), dw_verb(dw, p->remv->len > 0));
+    gtk_widget_set_sensitive(dw->btn, TRUE);
+    plan_free(p);
+}
+
+static void dw_start_b(DebWin *dw) {
+    static const char *const man[] = {"apt-mark", "showmanual", NULL};
+    static const char *const prot[] = {"dpkg-query", "-W", "-f=${Package}\t${Essential}\t${Priority}\t${Protected}\n", NULL};
+    gtk_widget_set_sensitive(dw->btn, FALSE);
+    dw_busy(dw, TRUE); dw_status(dw, _("Checking dependencies…"));
+    dw_batch_start(dw, dw_b_done);
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free); dw_sim_argv(dw, v);
+    dw_q(dw, 0, (const char *const *)v->pdata);
+    g_ptr_array_unref(v);
+    dw_q(dw, 1, man); dw_q(dw, 2, prot);
+    dw_batch_end(dw);
+}
+
+static void dw_a2(DebWin *dw) {                     /* everything about the file and the system is known */
+    DebInfo *d = dw->info;
+    dw->mode = deb_mode(dw->inst_ver, d->ver);
+    char *t = g_markup_printf_escaped("<span size='large' weight='bold'>%s</span>", d->name);
+    gtk_label_set_markup(GTK_LABEL(dw->name_l), t); g_free(t);
+    t = dw->mode == DM_UPDATE ? g_strdup_printf(_("Installed %s → %s"), dw->inst_ver, d->ver)
+      : dw->mode == DM_SAME ? g_strdup_printf(_("Version %s (already installed)"), d->ver)
+      : g_strdup_printf(_("Version %s"), d->ver);
+    if (dw->mode == DM_OLDER) { g_free(t); t = g_strdup_printf(_("Version %s"), d->ver); }
+    gtk_label_set_text(GTK_LABEL(dw->ver_l), t); g_free(t);
+    if (d->summary && *d->summary) { gtk_label_set_text(GTK_LABEL(dw->desc_l), d->summary); gtk_widget_show(dw->desc_l); }
+    GString *m = g_string_new(NULL);
+    if (d->size_kb) { char *sz = g_format_size(d->size_kb * 1024); g_string_append_printf(m, _("Size on disk: %s"), sz); g_free(sz); }
+    if (d->maint && *d->maint) { if (m->len) g_string_append(m, "  ·  "); g_string_append_printf(m, _("Maintainer: %s"), d->maint); }
+    if (m->len) { gtk_label_set_text(GTK_LABEL(dw->meta_l), m->str); gtk_widget_show(dw->meta_l); }
+    g_string_free(m, TRUE);
+    gtk_button_set_label(GTK_BUTTON(dw->btn), dw_verb(dw, FALSE));
+    if (*dw->native && !deb_arch_ok(d->arch, dw->native, dw->foreign)) {
+        char *w = g_strdup_printf(_("This package is for the %s architecture, which this system does not support."), d->arch ? d->arch : "?");
+        dw_block(dw, w); g_free(w); return;
+    }
+    if (dw->mode == DM_OLDER) {
+        char *w = g_strdup_printf(_("A newer version (%s) is already installed. Installing an older one (%s) is not offered here."), dw->inst_ver, d->ver);
+        dw_block(dw, w); g_free(w); return;
+    }
+    dw_start_b(dw);
+}
+
+static void on_dw_inst(DebWin *dw, gboolean ok, const char *out, gpointer ud) {
+    dw->inst_ver = ok ? pkg_installed_ver(out) : NULL;       /* dpkg-query fails for a package it has never seen */
+    dw_a2(dw);
+}
+
+static void dw_a_done(DebWin *dw) {                  /* control fields and architectures are in */
+    dw_busy(dw, FALSE); dw_status(dw, "");
+    dw->info = dw->ok[0] ? deb_parse_control(dw->out[0]) : NULL;
+    if (!dw->info) {
+        char *b = g_path_get_basename(dw->path); gtk_label_set_text(GTK_LABEL(dw->name_l), b); g_free(b);
+        dw_block(dw, _("This file is not a valid .deb package."));
+        return;
+    }
+    dw->native = dw->ok[2] ? g_strstrip(g_strdup(dw->out[2])) : g_strdup("");
+    dw->foreign = dw->ok[3] ? g_strdup(dw->out[3]) : g_strdup("");
+    const char *const q[] = {"dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Version}\n", dw->info->name, NULL};
+    dw_busy(dw, TRUE);
+    dw_run(dw, q, TRUE, on_dw_inst, NULL);
+}
+
+static gboolean on_dw_delete(GtkWidget *w, GdkEvent *e, DebWin *dw) { return dw->installing; }   /* not while apt is running */
+static void on_dw_destroy(GtkWidget *w, DebWin *dw) {
+    dw->dead = TRUE;
+    if (dw->pulse) { g_source_remove(dw->pulse); dw->pulse = 0; }   /* the progress bar is going away */
+    dw_unref(dw);
+}
+static void on_dw_close(GtkButton *b, DebWin *dw) { if (!dw->installing) gtk_widget_destroy(dw->win); }
+
+static void deb_open(GtkApplication *app, const char *path) {
+    static const char *const arch[] = {"dpkg", "--print-architecture", NULL};
+    static const char *const farch[] = {"dpkg", "--print-foreign-architectures", NULL};
+    DebWin *dw = g_new0(DebWin, 1); dw->refs = 1; dw->path = g_strdup(path);
+    GtkWidget *win = dw->win = gtk_application_window_new(app);
+    gtk_window_set_title(GTK_WINDOW(win), _("Install package"));
+    gtk_window_set_default_size(GTK_WINDOW(win), 460, -1);
+    gtk_window_set_position(GTK_WINDOW(win), GTK_WIN_POS_CENTER);
+    gtk_window_set_icon_name(GTK_WINDOW(win), "system-software-install");
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_container_set_border_width(GTK_CONTAINER(box), 16);
+    gtk_container_add(GTK_CONTAINER(win), box);
+
+    GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12), *hv = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_box_pack_start(GTK_BOX(head), gtk_image_new_from_icon_name("package-x-generic", GTK_ICON_SIZE_DIALOG), FALSE, FALSE, 0);
+    dw->name_l = gtk_label_new(NULL); dw->ver_l = gtk_label_new(NULL);
+    char *bn = g_path_get_basename(path); gtk_label_set_text(GTK_LABEL(dw->name_l), bn); g_free(bn);
+    gtk_label_set_xalign(GTK_LABEL(dw->name_l), 0); gtk_label_set_xalign(GTK_LABEL(dw->ver_l), 0);
+    gtk_label_set_line_wrap(GTK_LABEL(dw->name_l), TRUE); gtk_label_set_selectable(GTK_LABEL(dw->name_l), TRUE);
+    gtk_box_pack_start(GTK_BOX(hv), dw->name_l, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hv), dw->ver_l, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(head), hv, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(box), head, FALSE, FALSE, 0);
+
+    dw->desc_l = gtk_label_new(NULL); dw->meta_l = gtk_label_new(NULL); dw->plan_l = gtk_label_new(NULL); dw->warn_l = gtk_label_new(NULL);
+    GtkWidget *ls[] = {dw->desc_l, dw->meta_l, dw->plan_l, dw->warn_l};
+    for (int i = 0; i < 4; i++) {
+        gtk_label_set_xalign(GTK_LABEL(ls[i]), 0); gtk_label_set_line_wrap(GTK_LABEL(ls[i]), TRUE);
+        gtk_label_set_max_width_chars(GTK_LABEL(ls[i]), 60);
+        gtk_box_pack_start(GTK_BOX(box), ls[i], FALSE, FALSE, 0);
+    }
+    gtk_style_context_add_class(gtk_widget_get_style_context(dw->meta_l), "dim-label");
+    dw->prog = gtk_progress_bar_new();
+    dw->status = gtk_label_new(_("Reading the package…"));
+    gtk_label_set_xalign(GTK_LABEL(dw->status), 0); gtk_label_set_line_wrap(GTK_LABEL(dw->status), TRUE);
+    gtk_box_pack_start(GTK_BOX(box), dw->prog, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), dw->status, FALSE, FALSE, 0);
+    dw->exp = gtk_expander_new(_("Details"));
+    dw->log = gtk_text_view_new();
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(dw->log), FALSE);
+    gtk_text_view_set_monospace(GTK_TEXT_VIEW(dw->log), TRUE);
+    GtkWidget *sw = scrolled(dw->log, GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_size_request(sw, -1, 140);
+    gtk_container_add(GTK_CONTAINER(dw->exp), sw);
+    gtk_box_pack_start(GTK_BOX(box), dw->exp, FALSE, FALSE, 0);
+
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(row, GTK_ALIGN_END);
+    dw->close = gtk_button_new_with_label(_("Close"));
+    dw->btn = gtk_button_new_with_label(_("Install"));
+    gtk_style_context_add_class(gtk_widget_get_style_context(dw->btn), "suggested-action");
+    gtk_widget_set_sensitive(dw->btn, FALSE);
+    gtk_box_pack_start(GTK_BOX(row), dw->close, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), dw->btn, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(box), row, FALSE, FALSE, 0);
+    g_signal_connect(dw->btn, "clicked", G_CALLBACK(on_dw_install), dw);
+    g_signal_connect(dw->close, "clicked", G_CALLBACK(on_dw_close), dw);
+    g_signal_connect(win, "delete-event", G_CALLBACK(on_dw_delete), dw);
+    g_signal_connect(win, "destroy", G_CALLBACK(on_dw_destroy), dw);
+    gtk_widget_show_all(win);
+    gtk_widget_hide(dw->desc_l); gtk_widget_hide(dw->meta_l); gtk_widget_hide(dw->plan_l);
+    gtk_widget_hide(dw->warn_l); gtk_widget_hide(dw->exp);
+    dw_busy(dw, TRUE);
+
+    /* first batch: what is in the file and which architectures dpkg accepts; the installed version comes next */
+    const char *ctl[] = {"dpkg-deb", "-f", dw->path, "Package", "Version", "Architecture", "Installed-Size", "Maintainer", "Description", NULL};
+    dw_batch_start(dw, dw_a_done);
+    dw_q(dw, 0, ctl);
+    dw_q(dw, 2, arch); dw_q(dw, 3, farch);
+    dw_batch_end(dw);
+}
+
+/* "open" signal: files given on the command line or by the file manager */
+static void on_open(GApplication *app, GFile **files, int n, const char *hint, gpointer d) {
+    int shown = 0;
+    for (int i = 0; i < n; i++) {
+        char *path = g_file_get_path(files[i]), *low = path ? g_ascii_strdown(path, -1) : NULL;
+        if (low && g_str_has_suffix(low, ".deb")) { deb_open(GTK_APPLICATION(app), path); shown++; }
+        else g_printerr("xfce-store: %s: not a .deb file\n", path ? path : g_file_get_uri(files[i]));
+        g_free(low); g_free(path);
+    }
+    if (!shown) g_application_activate(app);         /* nothing usable was given: open the store itself */
+}
+
 int main(int argc, char **argv) {
     char *lang = config_language();
     i18n_init(lang); g_free(lang);
     g_set_application_name(_("Software Store"));
 #if GLIB_CHECK_VERSION(2, 74, 0)
-    GtkApplication *app = gtk_application_new(APP_ID, G_APPLICATION_DEFAULT_FLAGS);
+    GtkApplication *app = gtk_application_new(APP_ID, G_APPLICATION_DEFAULT_FLAGS | G_APPLICATION_HANDLES_OPEN);
 #else
-    GtkApplication *app = gtk_application_new(APP_ID, G_APPLICATION_FLAGS_NONE);
+    GtkApplication *app = gtk_application_new(APP_ID, G_APPLICATION_FLAGS_NONE | G_APPLICATION_HANDLES_OPEN);
 #endif
     g_signal_connect(app, "activate", G_CALLBACK(activate), NULL);
+    g_signal_connect(app, "open", G_CALLBACK(on_open), NULL);
     int r = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
     return r;
