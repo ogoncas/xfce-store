@@ -6,7 +6,7 @@
 #include <sys/utsname.h>
 #include <sys/statvfs.h>
 
-#define APP_VERSION "1.7.1"
+#define APP_VERSION "1.8"
 #define APP_ID "io.github.xfcestore.Store"   /* replace with an ID under a domain/account you own */
 #define ICON_SZ 40
 #define FLATHUB_URL "https://dl.flathub.org/repo/flathub.flatpakrepo"
@@ -107,6 +107,8 @@ static void i18n_init(const char *lang) {   /* lang: "auto", "en" or "pt" */
         {"The driver module is built with DKMS for the running kernel (%s). This can take several minutes; do not turn the computer off.", "O módulo do driver é compilado com DKMS para o kernel em execução (%s). Isso pode levar vários minutos; não desligue o computador."},
         {"The open-source nouveau driver will be disabled. A restart is needed to start using the NVIDIA driver.", "O driver livre nouveau será desativado. É preciso reiniciar para começar a usar o driver NVIDIA."},
         {"Secure Boot is enabled. After you confirm, a window will help you register the signing key that lets the module load.", "O Secure Boot está ativado. Depois que você confirmar, uma janela ajudará a cadastrar a chave de assinatura que permite carregar o módulo."},
+        {"Also install the CUDA toolkit (optional, several GB)", "Instalar também o CUDA toolkit (opcional, vários GB)"},
+        {"CUDA toolkit (nvidia-cuda-toolkit): the nvcc compiler and the development libraries for programs that compute on the GPU. You need it to write CUDA code or to build software with CUDA support from source (for example llama.cpp, or extensions for PyTorch and TensorFlow). You do not need it to run such programs, to play, to watch videos or to encode with NVENC: the driver already brings what they use (libcuda1, NVENC, NVDEC, VDPAU). The download is several GB.", "CUDA toolkit (nvidia-cuda-toolkit): o compilador nvcc e as bibliotecas de desenvolvimento para programas que calculam na GPU. Você precisa dele para escrever código CUDA ou para compilar programas com suporte a CUDA a partir do código-fonte (por exemplo llama.cpp, ou extensões do PyTorch e do TensorFlow). Você não precisa dele para executar esses programas, jogar, assistir vídeos ou codificar com NVENC: o driver já traz o que eles usam (libcuda1, NVENC, NVDEC, VDPAU). O download tem vários GB."},
         {"Secure Boot key", "Chave do Secure Boot"}, {"Secure Boot key…", "Chave do Secure Boot…"},
         {"Secure Boot is enabled, so the kernel only loads modules signed with a key that you have registered. The NVIDIA module is built on this computer and signed with a key made for it. Choose a one-time password now: at the next restart a blue screen will ask for it to finish registering the key.", "O Secure Boot está ativado, então o kernel só carrega módulos assinados com uma chave que você cadastrou. O módulo NVIDIA é compilado neste computador e assinado com uma chave feita para ele. Escolha agora uma senha de uso único: na próxima reinicialização uma tela azul vai pedi-la para concluir o cadastro da chave."},
         {"One-time password", "Senha de uso único"}, {"Repeat the password", "Repita a senha"},
@@ -893,7 +895,7 @@ static char *nv_parse_ver(const char *out) {
 }
 
 /* What the install command line is: the driver plus what DKMS needs to build its kernel module. */
-static GPtrArray *nv_packages(const char *release) {
+static GPtrArray *nv_packages(const char *release, gboolean cuda_toolkit) {
     GPtrArray *v = g_ptr_array_new_with_free_func(g_free);
     g_ptr_array_add(v, g_strdup("nvidia-driver"));
     g_ptr_array_add(v, g_strdup("build-essential"));
@@ -901,6 +903,12 @@ static GPtrArray *nv_packages(const char *release) {
     g_ptr_array_add(v, g_strdup_printf("linux-headers-%s", release));
     g_ptr_array_add(v, g_strdup("nvidia-settings"));
     g_ptr_array_add(v, g_strdup("nvidia-smi"));
+    /* acceleration: NVENC/NVDEC, CUDA runtime (libcuda1), VDPAU */
+    g_ptr_array_add(v, g_strdup("libnvidia-encode1"));
+    g_ptr_array_add(v, g_strdup("libnvcuvid1"));
+    g_ptr_array_add(v, g_strdup("libcuda1"));
+    g_ptr_array_add(v, g_strdup("nvidia-vdpau-driver"));
+    if (cuda_toolkit) g_ptr_array_add(v, g_strdup("nvidia-cuda-toolkit"));   /* optional: compiler + dev libraries, several GB */
     return v;
 }
 
@@ -1020,7 +1028,7 @@ typedef struct {
     guint upd_gen;
     gboolean has_apt, checking, fp_err, never_remove, reboot_dismissed;
     /* NVIDIA section of the updates page */
-    GtkWidget *nv_box, *nv_lbl, *nv_btn, *nv_sb_btn;
+    GtkWidget *nv_box, *nv_lbl, *nv_btn, *nv_sb_btn, *nv_cuda;
     char *nv_gpu, *nv_ver;                      /* detected GPU (NULL: none), installed nvidia-driver version (NULL: none) */
     gboolean nv_reboot;                         /* the driver was installed in this session */
 } App;
@@ -1526,6 +1534,7 @@ static void upd_buttons(App *a) {
     gtk_widget_set_sensitive(a->upd_btn, idle && sel);
     gtk_widget_set_sensitive(a->upd_chk_btn, idle);
     if (a->nv_btn) gtk_widget_set_sensitive(a->nv_btn, idle && a->has_apt && !a->nv_ver);
+    if (a->nv_cuda) gtk_widget_set_sensitive(a->nv_cuda, idle && a->has_apt && !a->nv_ver);
     if (a->nv_sb_btn) gtk_widget_set_sensitive(a->nv_sb_btn, idle && a->has_apt);
 }
 
@@ -2318,7 +2327,7 @@ static void on_nv_install(GtkButton *b, App *a) {
     static const char *const man[] = {"apt-mark", "showmanual", NULL};
     static const char *const prot[] = {"dpkg-query", "-W", "-f=${Package}\t${Essential}\t${Priority}\t${Protected}\n", NULL};
     struct utsname un; uname(&un);
-    Nv *nv = g_new0(Nv, 1); nv->a = a; nv->pkgs = nv_packages(un.release); nv->pending = 1;   /* released below */
+    Nv *nv = g_new0(Nv, 1); nv->a = a; nv->pkgs = nv_packages(un.release, gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->nv_cuda))); nv->pending = 1;   /* released below */
     a->acting = TRUE; a->fail = FALSE; upd_buttons(a);
     set_status(a, _("Calculating the NVIDIA driver installation…"));
     GPtrArray *v = g_ptr_array_new_with_free_func(g_free); nv_sim_argv(nv, v);
@@ -2371,6 +2380,12 @@ static GtkWidget *build_updates_page(App *a) {
     gtk_box_pack_start(GTK_BOX(nvrow), a->nv_sb_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(a->nv_box), nvh, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(a->nv_box), a->nv_lbl, FALSE, FALSE, 0);
+    a->nv_cuda = gtk_check_button_new_with_label(_("Also install the CUDA toolkit (optional, several GB)"));
+    GtkWidget *cinfo = gtk_label_new(_("CUDA toolkit (nvidia-cuda-toolkit): the nvcc compiler and the development libraries for programs that compute on the GPU. You need it to write CUDA code or to build software with CUDA support from source (for example llama.cpp, or extensions for PyTorch and TensorFlow). You do not need it to run such programs, to play, to watch videos or to encode with NVENC: the driver already brings what they use (libcuda1, NVENC, NVDEC, VDPAU). The download is several GB."));
+    gtk_label_set_xalign(GTK_LABEL(cinfo), 0); gtk_label_set_line_wrap(GTK_LABEL(cinfo), TRUE); gtk_label_set_max_width_chars(GTK_LABEL(cinfo), 90);
+    gtk_style_context_add_class(gtk_widget_get_style_context(cinfo), "dim-label");
+    gtk_box_pack_start(GTK_BOX(a->nv_box), a->nv_cuda, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(a->nv_box), cinfo, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(a->nv_box), nvrow, FALSE, FALSE, 0);
     gtk_widget_show_all(a->nv_box); gtk_widget_set_no_show_all(a->nv_box, TRUE); gtk_widget_hide(a->nv_box);
     gtk_box_pack_start(GTK_BOX(box), a->nv_box, FALSE, FALSE, 0);

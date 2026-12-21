@@ -1,12 +1,16 @@
-# Xfce-Store
+# xfce-store — Descrição completa dos arquivos
 
-Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3)
+Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.8
 
-## 0. Novidades da versão 1.7
+## 0. Novidades da versão 1.8
 
-- **Chave do Secure Boot:** com Secure Boot ativo, a instalação do driver NVIDIA abre uma janela para cadastrar a chave de assinatura do DKMS (senha de uso único + um pedido de autorização). A seção NVIDIA ganhou o botão "Chave do Secure Boot…".
+- **Aceleração NVIDIA:** a instalação do driver inclui também `libnvidia-encode1`, `libnvcuvid1`, `libcuda1` e `nvidia-vdpau-driver`. O **CUDA toolkit** (`nvidia-cuda-toolkit`) é opcional: uma caixa na seção NVIDIA o inclui na instalação.
 
-## 0.0 Novidades da versão 1.6
+## 0.0 Novidades da versão 1.7
+
+- **Chave do Secure Boot:** com Secure Boot ativo, a instalação do driver NVIDIA abre uma janela para cadastrar a chave de assinatura do DKMS (senha de uso único + um pedido de autorização). A seção NVIDIA ganhou o botão "Chave do Secure Boot…". Detalhes em 3.16.1.
+
+## 0.0.1 Novidades da versão 1.6
 
 - **Abrir arquivos `.deb`:** `xfce-store arquivo.deb` (ou "Abrir com" > Loja de Aplicativos no gerenciador de arquivos) mostra uma janela compacta, sem abrir o resto da loja: nome e versão do pacote, descrição, tamanho no disco, mantenedor, as dependências que serão instaladas e um único botão, **Instalar** ou **Atualizar** (se já houver uma versão mais antiga instalada). Detalhes na seção 3.17.
 - As dependências são resolvidas pelo próprio apt (`apt-get install /caminho/arquivo.deb` busca nos repositórios).
@@ -285,7 +289,9 @@ Os textos do próprio GTK (por exemplo, os botões do diálogo "Sobre") continua
 
 **Quando aparece.** Só se houver um dispositivo PCI de vendor `0x10de` e classe `0x03xxxx` (VGA, 3D ou controlador de vídeo) e o `apt-get` existir. O botão fica desativado se o `nvidia-driver` já estiver instalado (o botão passa a mostrar "Instalado"); as atualizações futuras dele chegam pela lista normal de atualizações.
 
-**O que é instalado.** `nvidia-driver` (repositório non-free do Debian), `build-essential`, `dkms`, `linux-headers-<uname -r>`, `nvidia-settings` e `nvidia-smi`, isto é, os cabeçalhos do kernel que está em execução, que o DKMS usa para compilar o módulo.
+**O que é instalado.** `nvidia-driver` (repositório non-free do Debian), `build-essential`, `dkms`, `linux-headers-<uname -r>`, `nvidia-settings`, `nvidia-smi` e, para aceleração, `libnvidia-encode1` (NVENC), `libnvcuvid1` (NVDEC), `libcuda1`, `nvidia-vdpau-driver` e, **só se você marcar a caixa**, `nvidia-cuda-toolkit` (opcional, vários GB; ver abaixo), isto é, os cabeçalhos do kernel que está em execução, que o DKMS usa para compilar o módulo.
+
+**CUDA toolkit (opcional).** A caixa "Instalar também o CUDA toolkit" fica desmarcada por padrão, com uma explicação ao lado. O toolkit traz o compilador `nvcc` e as bibliotecas de desenvolvimento: serve para **escrever código CUDA** ou **compilar programas com suporte a CUDA a partir do código-fonte** (por exemplo llama.cpp, ou extensões do PyTorch e do TensorFlow). **Não é necessário** para executar esses programas, jogar, ver vídeos ou codificar com NVENC: o driver já traz `libcuda1`, NVENC, NVDEC e VDPAU. O download é de vários GB. A caixa só vale para a instalação do driver; com o driver já instalado ela fica desativada (instale pelo terminal: `sudo apt install nvidia-cuda-toolkit`).
 
 **Passos.**
 
@@ -294,7 +300,7 @@ Os textos do próprio GTK (por exemplo, os botões do diálogo "Sobre") continua
 3. Se o plano removeria **algum pacote protegido** (mesma lista da seção 3.15), ou se há menos de 1 GiB livre, a instalação é bloqueada e nada é alterado.
 4. Janela de revisão com os pacotes a instalar e a remover (os instalados por você levam ⚠). Avisa que o módulo é compilado com DKMS (pode demorar vários minutos), que o nouveau será desativado e que é preciso reiniciar. Com Secure Boot ativo, avisa que, depois da confirmação, uma janela ajuda a cadastrar a chave de assinatura (3.16.1). Se houver remoções, o botão padrão é Cancelar.
 5. A simulação é repetida e comparada (SHA256) com a que você viu; se mudou, nada é instalado.
-6. `pkexec env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none APT_LISTBUGS_FRONTEND=none apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold [--no-remove] install nvidia-driver build-essential dkms linux-headers-<uname -r> nvidia-settings nvidia-smi`. O `--no-remove` entra sempre que o plano não remove nada.
+6. `pkexec env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none APT_LISTBUGS_FRONTEND=none apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold [--no-remove] install nvidia-driver build-essential dkms linux-headers-<uname -r> nvidia-settings nvidia-smi libnvidia-encode1 libnvcuvid1 libcuda1 nvidia-vdpau-driver [nvidia-cuda-toolkit]`. O `--no-remove` entra sempre que o plano não remove nada.
 7. Ao terminar com sucesso, a loja relê a versão instalada, procura atualizações de novo e mostra o aviso amarelo "O driver NVIDIA foi instalado. Reinicie para começar a usá-lo." (enquanto `/sys/module/nvidia` não existir).
 
 **Secure Boot.** Como nenhuma pergunta é feita, o assistente que cadastraria a chave de assinatura do DKMS não roda. Por isso a própria loja cuida disso (3.16.1).
