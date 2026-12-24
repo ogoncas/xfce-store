@@ -1,16 +1,23 @@
 # xfce-store — Descrição completa dos arquivos
 
-Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.8
+Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.9
 
-## 0. Novidades da versão 1.8
+## 0. Novidades da versão 1.9
+
+- **Headers do kernel junto com o kernel:** com o `dkms` instalado, a atualização e a instalação da NVIDIA incluem o metapacote `linux-headers-*` correspondente (por exemplo `linux-headers-amd64`), para o DKMS poder compilar os módulos nos kernels novos. Antes, a instalação da NVIDIA trazia só os headers do kernel em execução.
+- **Kernel sem headers não é instalado:** se a atualização completa fosse instalar um kernel sem os headers dele, a loja usa o modo seguro e explica o motivo (seção 3.15).
+- O metapacote de headers passou a ser protegido contra remoção.
+- **Seção NVIDIA mais compacta:** a explicação do CUDA toolkit abre em um balão pelo botão de informação. Com o driver já instalado, a opção do CUDA e o botão desativado não aparecem mais (seção 3.16).
+
+## 0.1 Novidades da versão 1.8
 
 - **Aceleração NVIDIA:** a instalação do driver inclui também `libnvidia-encode1`, `libnvcuvid1`, `libcuda1` e `nvidia-vdpau-driver`. O **CUDA toolkit** (`nvidia-cuda-toolkit`) é opcional: uma caixa na seção NVIDIA o inclui na instalação.
 
-## 0.0 Novidades da versão 1.7
+## 0.2 Novidades da versão 1.7
 
 - **Chave do Secure Boot:** com Secure Boot ativo, a instalação do driver NVIDIA abre uma janela para cadastrar a chave de assinatura do DKMS (senha de uso único + um pedido de autorização). A seção NVIDIA ganhou o botão "Chave do Secure Boot…". Detalhes em 3.16.1.
 
-## 0.0.1 Novidades da versão 1.6
+## 0.3 Novidades da versão 1.6
 
 - **Abrir arquivos `.deb`:** `xfce-store arquivo.deb` (ou "Abrir com" > Loja de Aplicativos no gerenciador de arquivos) mostra uma janela compacta, sem abrir o resto da loja: nome e versão do pacote, descrição, tamanho no disco, mantenedor, as dependências que serão instaladas e um único botão, **Instalar** ou **Atualizar** (se já houver uma versão mais antiga instalada). Detalhes na seção 3.17.
 - As dependências são resolvidas pelo próprio apt (`apt-get install /caminho/arquivo.deb` busca nos repositórios).
@@ -18,20 +25,20 @@ Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.8
 - O `.desktop` agora declara os tipos MIME de pacotes Debian e usa `Exec=xfce-store %F`.
 - Mudança pedida à parte: a instalação do driver NVIDIA agora inclui também `nvidia-settings` e `nvidia-smi`.
 
-## 0.1 Novidades da versão 1.5
+## 0.4 Novidades da versão 1.5
 
 - **Seção "Drivers NVIDIA" na página de Atualizações.** Ela só aparece se o computador tem uma placa NVIDIA (detectada em `/sys/bus/pci/devices`, sem precisar do `lspci`). Mostra a placa, a versão do `nvidia-driver` se já estiver instalado e o botão **Instalar driver NVIDIA…**. Detalhes na seção 3.16.
 - A instalação inclui `nvidia-driver`, `build-essential`, `dkms` e `linux-headers-$(uname -r)` e roda com `DEBIAN_FRONTEND=noninteractive`, para que nenhuma pergunta do debconf fique esperando uma resposta que não há como dar pela interface.
 - Passa pelas mesmas salvaguardas das atualizações: simulação, bloqueio de remoções protegidas, janela de revisão, segunda simulação comparada com a primeira e só então a instalação. Depois de instalar, a barra de aviso pede para reiniciar.
 
-## 0.2 Novidades da versão 1.4
+## 0.5 Novidades da versão 1.4
 
 - **Barra lateral reorganizada:** no alto ficam as categorias de apps (Todos os apps, Internet, Multimídia…); **no rodapé, sempre visíveis**, ficam *Instalados*, *Atualizações* (com o total de pendências) e *Configurações*. Só uma entrada fica selecionada por vez.
 - **Configurações deixou de ser uma janela separada:** agora é uma página dentro da janela principal, aberta pela entrada do rodapé ou por `Ctrl+,`. O conteúdo é o mesmo (seção 3.10), mas as opções são aplicadas na hora, sem botão Fechar.
 - **Menu dos três pontinhos simplificado:** um único item, **Atualizar catálogos e lista de pacotes**, que reúne "Recarregar catálogos" e "Atualizar lista de pacotes", mais **Sobre**. O `F5` faz a mesma coisa.
 - **Página de Atualizações mais simples:** os botões "Verificar atualizações" e "Atualizar lista de pacotes" viraram um só, **Verificar atualizações**. Ele atualiza a lista de pacotes do apt (pede a senha) e os catálogos Flatpak e depois procura atualizações. Se a senha for recusada, a verificação segue com a lista antiga e a página mostra a idade dela.
 
-## 0.3 Novidades da versão 1.3
+## 0.6 Novidades da versão 1.3
 
 - Nova entrada **Atualizações** na barra lateral, com uma página própria que atualiza os pacotes do sistema (Debian) e os apps Flatpak. Detalhes na seção 3.15.
 - Pensada para o **Debian unstable (sid)**, base do Agbara Linux: nada é aplicado às cegas. O plano vem de uma simulação (`apt-get -s`), é mostrado numa janela de revisão e é conferido de novo imediatamente antes de ser aplicado.
@@ -41,7 +48,7 @@ Documentação do projeto Loja de Aplicativos para XFCE (C + GTK3), versão 1.8
 - Novas chaves no `config.ini` (grupo `[updates]`), incluindo uma lista própria de pacotes protegidos.
 - A versão do cache em disco passou para `v4` (o cache antigo é refeito sozinho).
 
-## 0.4 Novidades da versão 1.2
+## 0.7 Novidades da versão 1.2
 
 - Uma segunda execução da loja apenas traz a janela existente para a frente, em vez de abrir outra.
 - Fechar a configuração inicial pelo "X" não ativa mais o Flathub nem grava nada: só o botão **Continuar** aplica as escolhas.
@@ -268,17 +275,24 @@ Os textos do próprio GTK (por exemplo, os botões do diálogo "Sobre") continua
 2. `apt-get -q -s upgrade` mostra a alternativa conservadora, que nunca remove nem instala pacotes novos; o que ela não consegue atualizar aparece como "mantido" (held back).
 3. A loja escolhe o modo:
    - **Completo** (`full-upgrade`), se nada protegido seria removido e as remoções são no máximo 25;
-   - **Seguro** (`upgrade`), se o modo seguro está ligado, se uma remoção protegida foi detectada ou se há remoções demais; a loja explica o motivo e lista os pacotes mantidos;
+   - **Seguro** (`upgrade`), se o modo seguro está ligado, se uma remoção protegida foi detectada, se há remoções demais ou se um kernel viria sem headers; a loja explica o motivo e lista os pacotes mantidos;
    - **Erro**, se nem a alternativa segura puder ser calculada. Nesse caso as atualizações Debian ficam desativadas (as Flatpak continuam disponíveis).
 
-**O que conta como protegido.** Pacotes `Essential: yes`, `Protected: yes`, com prioridade `required`, os da lista embutida (por exemplo `libc6`, `systemd`, `dpkg`, `apt`, `grub*`, `shim*`, `xfce4`, `xorg`, `network-manager`, `pkexec`, `polkitd`, `sudo`, `flatpak`), o **kernel em execução**, o metapacote `linux-image-<flavor>`, `agbara-*`, `xfce-store*` e qualquer padrão que você acrescentar em `[updates] protected`.
+**Headers do kernel (DKMS).** Se o `dkms` está instalado (ou será instalado pelo plano):
+
+1. `dpkg-query` lista os `linux-image-*`, `linux-headers-*` e o `dkms` instalados.
+2. Para cada `linux-image-*` sem os headers, a loja pede o metapacote correspondente, na versão que o kernel terá depois do plano, e os headers do kernel em execução e dos mais novos. `apt-cache policy` descarta o que não existe no repositório.
+3. As simulações são repetidas com esses pacotes (`full-upgrade <headers>` e `upgrade <headers>`). Se uma delas falhar, vale a simulação sem eles. Os mesmos pacotes entram na revisão, na conferência e na instalação.
+4. Se o plano completo ainda instalaria um kernel sem headers, ele é recusado e a loja usa o modo seguro.
+
+**O que conta como protegido.** Pacotes `Essential: yes`, `Protected: yes`, com prioridade `required`, os da lista embutida (por exemplo `libc6`, `systemd`, `dpkg`, `apt`, `grub*`, `shim*`, `xfce4`, `xorg`, `network-manager`, `pkexec`, `polkitd`, `sudo`, `flatpak`), o **kernel em execução**, os metapacotes `linux-image-<flavor>` e `linux-headers-<flavor>`, `agbara-*`, `xfce-store*` e qualquer padrão que você acrescentar em `[updates] protected`.
 
 **Janela de revisão.** Ao clicar em Atualizar, a loja mostra tudo o que vai acontecer: pacotes Debian a atualizar e a instalar, **remoções** (com marca para os pacotes que você mesmo instalou, segundo `apt-mark showmanual`), pacotes mantidos, apps Flatpak (com repositório, escopo e tamanho de download), um aviso antecipado de reinício (kernel, `libc6`, `systemd`, `dbus`, microcode) e falta de espaço em disco (menos de 1 GiB livre bloqueia a parte Debian). Se houver remoções, o botão passa a ser "Atualizar mesmo assim" e o foco padrão fica em **Cancelar**.
 
 **Aplicação.**
 
 1. A simulação é repetida e sua assinatura (SHA256) é comparada com a que você viu. Se mudou (por exemplo, outro processo atualizou a lista de pacotes), nada é aplicado e a loja pede nova revisão.
-2. Debian: `pkexec env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none APT_LISTBUGS_FRONTEND=none apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold [--no-remove] full-upgrade|upgrade`. Configurações que você alterou são mantidas (`--force-confold`). No modo seguro entra `--no-remove`.
+2. Debian: `pkexec env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none APT_LISTBUGS_FRONTEND=none apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold [--no-remove] full-upgrade|upgrade [linux-headers-…]`. Configurações que você alterou são mantidas (`--force-confold`). No modo seguro entra `--no-remove`.
 3. Flatpak: `flatpak update --noninteractive -y`. O Flatpak não remove apps.
 4. A ordem é Debian primeiro, depois Flatpak. Se a etapa Debian falhar, a loja para e não executa a seguinte.
 5. Ao terminar, a loja verifica tudo de novo e atualiza o aviso de reinício.
@@ -287,11 +301,11 @@ Os textos do próprio GTK (por exemplo, os botões do diálogo "Sobre") continua
 
 ### 3.16 Drivers NVIDIA
 
-**Quando aparece.** Só se houver um dispositivo PCI de vendor `0x10de` e classe `0x03xxxx` (VGA, 3D ou controlador de vídeo) e o `apt-get` existir. O botão fica desativado se o `nvidia-driver` já estiver instalado (o botão passa a mostrar "Instalado"); as atualizações futuras dele chegam pela lista normal de atualizações.
+**Quando aparece.** Só se houver um dispositivo PCI de vendor `0x10de` e classe `0x03xxxx` (VGA, 3D ou controlador de vídeo) e o `apt-get` existir. Com o `nvidia-driver` já instalado, o botão de instalar e a opção do CUDA ficam ocultos; as atualizações futuras dele chegam pela lista normal de atualizações.
 
-**O que é instalado.** `nvidia-driver` (repositório non-free do Debian), `build-essential`, `dkms`, `linux-headers-<uname -r>`, `nvidia-settings`, `nvidia-smi` e, para aceleração, `libnvidia-encode1` (NVENC), `libnvcuvid1` (NVDEC), `libcuda1`, `nvidia-vdpau-driver` e, **só se você marcar a caixa**, `nvidia-cuda-toolkit` (opcional, vários GB; ver abaixo), isto é, os cabeçalhos do kernel que está em execução, que o DKMS usa para compilar o módulo.
+**O que é instalado.** `nvidia-driver` (repositório non-free do Debian), `build-essential`, `dkms`, `linux-headers-<uname -r>`, o metapacote de headers de cada kernel instalado (por exemplo `linux-headers-amd64`), `nvidia-settings`, `nvidia-smi` e, para aceleração, `libnvidia-encode1` (NVENC), `libnvcuvid1` (NVDEC), `libcuda1`, `nvidia-vdpau-driver` e, **só se você marcar a caixa**, `nvidia-cuda-toolkit` (opcional, vários GB; ver abaixo). Os headers são o que o DKMS usa para compilar o módulo.
 
-**CUDA toolkit (opcional).** A caixa "Instalar também o CUDA toolkit" fica desmarcada por padrão, com uma explicação ao lado. O toolkit traz o compilador `nvcc` e as bibliotecas de desenvolvimento: serve para **escrever código CUDA** ou **compilar programas com suporte a CUDA a partir do código-fonte** (por exemplo llama.cpp, ou extensões do PyTorch e do TensorFlow). **Não é necessário** para executar esses programas, jogar, ver vídeos ou codificar com NVENC: o driver já traz `libcuda1`, NVENC, NVDEC e VDPAU. O download é de vários GB. A caixa só vale para a instalação do driver; com o driver já instalado ela fica desativada (instale pelo terminal: `sudo apt install nvidia-cuda-toolkit`).
+**CUDA toolkit (opcional).** A caixa "Instalar também o CUDA toolkit" fica desmarcada por padrão; o botão de informação ao lado abre a explicação. O toolkit traz o compilador `nvcc` e as bibliotecas de desenvolvimento: serve para **escrever código CUDA** ou **compilar programas com suporte a CUDA a partir do código-fonte** (por exemplo llama.cpp, ou extensões do PyTorch e do TensorFlow). **Não é necessário** para executar esses programas, jogar, ver vídeos ou codificar com NVENC: o driver já traz `libcuda1`, NVENC, NVDEC e VDPAU. O download é de vários GB. A caixa só vale para a instalação do driver; com o driver já instalado ela fica oculta (instale pelo terminal: `sudo apt install nvidia-cuda-toolkit`).
 
 **Passos.**
 
@@ -300,7 +314,7 @@ Os textos do próprio GTK (por exemplo, os botões do diálogo "Sobre") continua
 3. Se o plano removeria **algum pacote protegido** (mesma lista da seção 3.15), ou se há menos de 1 GiB livre, a instalação é bloqueada e nada é alterado.
 4. Janela de revisão com os pacotes a instalar e a remover (os instalados por você levam ⚠). Avisa que o módulo é compilado com DKMS (pode demorar vários minutos), que o nouveau será desativado e que é preciso reiniciar. Com Secure Boot ativo, avisa que, depois da confirmação, uma janela ajuda a cadastrar a chave de assinatura (3.16.1). Se houver remoções, o botão padrão é Cancelar.
 5. A simulação é repetida e comparada (SHA256) com a que você viu; se mudou, nada é instalado.
-6. `pkexec env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none APT_LISTBUGS_FRONTEND=none apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold [--no-remove] install nvidia-driver build-essential dkms linux-headers-<uname -r> nvidia-settings nvidia-smi libnvidia-encode1 libnvcuvid1 libcuda1 nvidia-vdpau-driver [nvidia-cuda-toolkit]`. O `--no-remove` entra sempre que o plano não remove nada.
+6. `pkexec env DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none APT_LISTBUGS_FRONTEND=none apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold [--no-remove] install nvidia-driver build-essential dkms linux-headers-<uname -r> nvidia-settings nvidia-smi libnvidia-encode1 libnvcuvid1 libcuda1 nvidia-vdpau-driver [nvidia-cuda-toolkit] [linux-headers-amd64=<versão>]`. O `--no-remove` entra sempre que o plano não remove nada.
 7. Ao terminar com sucesso, a loja relê a versão instalada, procura atualizações de novo e mostra o aviso amarelo "O driver NVIDIA foi instalado. Reinicie para começar a usá-lo." (enquanto `/sys/module/nvidia` não existir).
 
 **Secure Boot.** Como nenhuma pergunta é feita, o assistente que cadastraria a chave de assinatura do DKMS não roda. Por isso a própria loja cuida disso (3.16.1).
@@ -337,7 +351,7 @@ Sem o `mokutil` instalado a loja avisa e segue com a instalação.
 - **Secure Boot:** o cadastro só termina no próximo boot, na tela azul do MOK, que a loja não controla. A chave nova só vale para módulos compilados depois do cadastro; se o DKMS já tinha uma chave própria, ela é reaproveitada. O fluxo depende do `mokutil` instalado e não foi testado em uma máquina real com Secure Boot.
 - **.deb:** a loja principal não é recarregada sozinha depois de instalar um `.deb` por essa janela (use "Verificar atualizações" ou reabra a loja). Pacotes `.deb` de outras arquiteturas só são aceitos se a arquitetura estiver habilitada no dpkg.
 - **NVIDIA:** só o pacote `nvidia-driver` (série atual) é oferecido; não há escolha de versões legadas, de `nvidia-open` nem de `nvidia-prime` para notebooks híbridos. Não há botão para remover o driver. A instalação exige o componente `non-free` nas fontes do APT.
-- **NVIDIA:** o módulo é compilado para o kernel em execução. Se o kernel for atualizado depois, o DKMS recompila sozinho para o novo, desde que os cabeçalhos dele estejam instalados (o metapacote `linux-headers-amd64` cuida disso; a loja instala só os do kernel atual).
+- **Headers do kernel (DKMS):** com o `dkms` instalado, a loja acrescenta à atualização (e à instalação da NVIDIA) o metapacote `linux-headers-*` que corresponde a cada `linux-image-*` instalado, além dos headers que faltarem para o kernel em uso e os mais novos. Se o plano instalaria um kernel sem headers, ela não aplica a atualização completa e usa o modo seguro. Ter os headers não garante que a versão do driver compile no kernel novo; confira com `dkms status` antes de reiniciar.
 - Digitar na busca estando em Atualizações ou Configurações volta para "Todos os apps".
 - O `F5` e o item do menu pedem a senha (polkit) a cada uso, porque atualizam a lista de pacotes do apt.
 - **Atualizações:** a simulação do apt 2.8 não informa tamanhos de download, então a parte Debian mostra apenas os pacotes (o apt 3.x do sid atual imprime esses dados e a loja tenta lê-los, mas isso não foi testado com ele). Os tamanhos dos Flatpaks aparecem.
@@ -464,6 +478,7 @@ Na primeira abertura, responda à configuração inicial com **Continuar**. A pr
 | A loja só oferece a atualização segura | Uma atualização completa removeria pacotes protegidos ou muitos pacotes; veja o motivo na página e resolva no terminal (`sudo apt full-upgrade`) depois de ler a lista. |
 | "O pacote nvidia-driver não foi encontrado" | Ative `non-free` (e `non-free-firmware`) em `/etc/apt/sources.list` ou `/etc/apt/sources.list.d/`, use "Verificar atualizações" e tente de novo. |
 | Cabeçalhos do kernel em execução indisponíveis | Rode "Verificar atualizações", aplique as atualizações, reinicie no kernel novo e tente de novo. |
+| "A atualização completa instalaria um kernel sem os headers" | Os headers desse kernel ainda não estão no repositório. Aguarde e use "Verificar atualizações" mais tarde. |
 | Driver NVIDIA instalado mas não carrega | Reinicie. Com Secure Boot, confira `dkms status` e `mokutil --sb-state`; use o botão Chave do Secure Boot… (seção NVIDIA) e conclua o cadastro na tela azul do próximo boot. |
 | Pacotes "mantidos" | Normal no sid durante transições; tente de novo depois de `Verificar atualizações` ou use `apt full-upgrade` no terminal. |
 | Quero proteger mais pacotes | Em `~/.config/xfce-store/config.ini`: `[updates]` e `protected=pacote1;prefixo-*;`. |

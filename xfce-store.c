@@ -6,7 +6,7 @@
 #include <sys/utsname.h>
 #include <sys/statvfs.h>
 
-#define APP_VERSION "1.8"
+#define APP_VERSION "1.9"
 #define APP_ID "io.github.xfcestore.Store"   /* replace with an ID under a domain/account you own */
 #define ICON_SZ 40
 #define FLATHUB_URL "https://dl.flathub.org/repo/flathub.flatpakrepo"
@@ -169,7 +169,12 @@ static void i18n_init(const char *lang) {   /* lang: "auto", "en" or "pt" */
         {"Safe mode: nothing will be removed.", "Modo seguro: nada será removido."},
         {"This update includes %s. A restart will probably be needed afterwards.",
          "Esta atualização inclui %s. Provavelmente será preciso reiniciar depois."},
-        {"Never remove packages when updating (safe mode)", "Nunca remover pacotes ao atualizar (modo seguro)"}};
+        {"Never remove packages when updating (safe mode)", "Nunca remover pacotes ao atualizar (modo seguro)"},
+        {"The full update would install a kernel without its headers (%s), so DKMS modules such as NVIDIA could not be built for it.",
+         "A atualização completa instalaria um kernel sem os headers (%s), e os módulos DKMS, como o da NVIDIA, não poderiam ser compilados para ele."},
+        {"What is the CUDA toolkit?", "O que é o CUDA toolkit?"},
+        {"Kernel headers were added so that DKMS modules (such as NVIDIA) can be built.",
+         "Os headers do kernel foram incluídos para que os módulos DKMS (como o da NVIDIA) possam ser compilados."}};
     /* Brazilian Portuguese is the only Portuguese translation; it is used for every pt_* locale
        because it is closer to pt_PT than English is. */
     gboolean pt = !g_strcmp0(lang, "pt") || (g_strcmp0(lang, "en") && g_str_has_prefix(g_get_language_names()[0], "pt"));
@@ -589,7 +594,7 @@ typedef struct {
 } AptPlan;
 typedef struct { char *id, *name, *branch, *remote, *scope, *size; gboolean app; } FpUpd;
 typedef enum { UM_NONE, UM_FULL, UM_SAFE, UM_ERROR } UpdMode;
-typedef enum { UN_NONE, UN_NEVER_REMOVE, UN_PROTECTED, UN_TOO_MANY, UN_FULL_FAILED, UN_SAFE_FAILED, UN_LOW_SPACE } UpdNote;
+typedef enum { UN_NONE, UN_NEVER_REMOVE, UN_PROTECTED, UN_TOO_MANY, UN_FULL_FAILED, UN_SAFE_FAILED, UN_LOW_SPACE, UN_NO_HEADERS } UpdNote;
 
 static void aptpkg_free(gpointer p) { AptPkg *x = p; g_free(x->name); g_free(x->from); g_free(x->to); g_free(x); }
 static void aptrm_free(gpointer p) { AptRm *x = p; g_free(x->name); g_free(x); }
@@ -698,6 +703,7 @@ static gboolean is_protected(const char *base, GHashTable *prot, char **extra, c
     if (prot && g_hash_table_contains(prot, base)) return TRUE;              /* Essential, Protected, Priority: required */
     if (pat_any(PROT_PAT, base) || pat_any((const char *const *)extra, base)) return TRUE;
     if (g_str_has_prefix(base, "linux-image-") && g_ascii_isalpha(base[12])) return TRUE;   /* linux-image-amd64 &c. */
+    if (g_str_has_prefix(base, "linux-headers-") && g_ascii_isalpha(base[14])) return TRUE; /* keeps DKMS working */
     if (running && *running) {                                                /* the kernel that is running now */
         const char *pre[] = {"linux-image-", "linux-modules-", "linux-modules-extra-", NULL};
         for (int i = 0; pre[i]; i++) {
@@ -722,14 +728,15 @@ static void plan_classify(AptPlan *p, GHashTable *prot, GHashTable *manual, char
 
 /* Which plan may be applied.  The full upgrade (what sid needs during transitions) is used only when it removes
    nothing protected and not too much; otherwise the conservative "upgrade" (never removes anything) is used. */
-static UpdMode choose_plan(const AptPlan *full, const AptPlan *safe, gboolean never_remove, gboolean low_space, UpdNote *note) {
+static UpdMode choose_plan(const AptPlan *full, const AptPlan *safe, gboolean never_remove, gboolean low_space,
+                           gboolean no_headers, UpdNote *note) {
     gboolean safe_ok = safe && safe->ok && !safe->remv->len;
     *note = UN_NONE;
     if (low_space) { *note = UN_LOW_SPACE; return UM_ERROR; }
     if (never_remove) { if (safe_ok) { *note = UN_NEVER_REMOVE; return UM_SAFE; } *note = UN_SAFE_FAILED; return UM_ERROR; }
     if (full && full->ok) {
-        if (!full->n_prot && full->remv->len <= UPD_MAX_REMOVALS) return UM_FULL;
-        *note = full->n_prot ? UN_PROTECTED : UN_TOO_MANY;
+        if (!full->n_prot && full->remv->len <= UPD_MAX_REMOVALS && !no_headers) return UM_FULL;
+        *note = full->n_prot ? UN_PROTECTED : full->remv->len > UPD_MAX_REMOVALS ? UN_TOO_MANY : UN_NO_HEADERS;
         return safe_ok ? UM_SAFE : UM_ERROR;
     }
     *note = UN_FULL_FAILED;
@@ -833,6 +840,148 @@ static char *newest_kernel(const char *dpkg_out, const char *running) {
     }
     g_strfreev(l); return best;
 }
+
+/* ---- kernel headers for DKMS ----
+   A kernel without its headers boots without the DKMS modules (NVIDIA and others).  The headers metapackage
+   (linux-headers-amd64 for linux-image-amd64) follows every new kernel.
+   "dpkg" below is: dpkg-query -W -f='${Package}\t${db:Status-Abbrev}\t${Version}\n' 'linux-image-*' 'linux-headers-*' dkms */
+static GHashTable *installed_parse(const char *dpkg) {       /* installed package -> version */
+    GHashTable *h = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    char **l = g_strsplit(dpkg, "\n", -1);
+    for (int i = 0; l[i]; i++) {
+        char **f = g_strsplit(l[i], "\t", 3);
+        if (g_strv_length(f) == 3 && (g_str_has_prefix(f[1], "ii") || g_str_has_prefix(f[1], "hi")))
+            g_hash_table_insert(h, base_name(f[0]), g_strdup(g_strstrip(f[2])));
+        g_strfreev(f);
+    }
+    g_strfreev(l); return h;
+}
+
+static const AptPkg *plan_find(const AptPlan *p, const char *name) {
+    for (guint i = 0; p && i < p->inst->len; i++) {
+        const AptPkg *x = p->inst->pdata[i];
+        char *b = base_name(x->name); gboolean hit = !strcmp(b, name); g_free(b);
+        if (hit) return x;
+    }
+    return NULL;
+}
+
+static gboolean dkms_in_use(GHashTable *inst, const AptPlan *p) {
+    return g_hash_table_contains(inst, "dkms") || plan_find(p, "dkms");
+}
+
+/* "linux-image-<rel>[-unsigned]" -> "linux-headers-<rel>"; NULL for other packages and debug symbols */
+static char *headers_for(const char *image) {
+    if (!g_str_has_prefix(image, "linux-image-") || g_str_has_suffix(image, "-dbg") || g_str_has_suffix(image, "-dbgsym"))
+        return NULL;
+    const char *rel = image + 12; gsize n = strlen(rel);
+    if (g_str_has_suffix(rel, "-unsigned")) n -= 9;
+    return g_strdup_printf("linux-headers-%.*s", (int)n, rel);
+}
+
+static void add_unique(GPtrArray *v, char *s) {              /* takes ownership of s */
+    for (guint i = 0; i < v->len; i++) if (!strcmp(v->pdata[i], s)) { g_free(s); return; }
+    g_ptr_array_add(v, s);
+}
+
+/* Headers that are missing for the kernels in use, as apt arguments ("name" or "name=version").  A metapackage is
+   asked for in the version of the image metapackage as it will be after the plan: in safe mode a newer headers
+   metapackage would bring the headers of a kernel that is not being installed. */
+static GPtrArray *hdr_wanted(const char *dpkg, const AptPlan *p, const char *running, gboolean dkms) {
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free);
+    GHashTable *inst = installed_parse(dpkg);
+    if (dkms || dkms_in_use(inst, p)) {
+        GList *keys = g_list_sort(g_hash_table_get_keys(inst), (GCompareFunc)strcmp);
+        for (GList *k = keys; k; k = k->next) {
+            const char *img = k->data;
+            char *h = headers_for(img);
+            if (!h || g_hash_table_contains(inst, h)) { g_free(h); continue; }
+            if (g_ascii_isalpha(img[12])) {                  /* metapackage */
+                const AptPkg *x = plan_find(p, img);
+                add_unique(v, g_strdup_printf("%s=%s", h, x && x->to ? x->to : (char *)g_hash_table_lookup(inst, img)));
+                g_free(h);
+            } else if (ver_cmp(h + 14, running) >= 0) add_unique(v, h);   /* the running kernel and newer ones */
+            else g_free(h);
+        }
+        g_list_free(keys);
+    }
+    g_hash_table_destroy(inst);
+    return v;
+}
+
+/* Keeps what the archive really has, according to "apt-cache policy <names>": asking apt for a package or a version
+   that does not exist (common for old kernels in sid) would make the whole simulation fail. */
+static GPtrArray *hdr_available(const GPtrArray *want, const char *policy) {
+    GHashTable *have = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);   /* "name" and "name=version" */
+    char **l = g_strsplit(policy, "\n", -1); char *cur = NULL;
+    for (int i = 0; l[i]; i++) {
+        if (*l[i] && *l[i] != ' ') { g_free(cur); cur = g_strndup(l[i], strcspn(l[i], ":")); continue; }
+        if (!cur) continue;
+        char *s = g_strstrip(g_strdup(l[i]));
+        if (g_str_has_prefix(s, "Candidate: ")) { if (strcmp(s + 11, "(none)")) g_hash_table_add(have, g_strdup(cur)); }
+        else {                                               /* version table: "[***] <version> <priority>" */
+            const char *t = g_str_has_prefix(s, "*** ") ? s + 4 : s;
+            g_hash_table_add(have, g_strdup_printf("%s=%.*s", cur, (int)strcspn(t, " "), t));
+        }
+        g_free(s);
+    }
+    g_free(cur); g_strfreev(l);
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free);
+    for (guint i = 0; i < want->len; i++) {
+        const char *w = want->pdata[i];
+        if (g_hash_table_contains(have, w)) g_ptr_array_add(v, g_strdup(w));
+    }
+    g_hash_table_destroy(have);
+    return v;
+}
+
+/* Kernels that the plan would install without headers (names, comma separated); NULL if none or without DKMS. */
+static char *hdr_missing(const char *dpkg, const AptPlan *p) {
+    GHashTable *inst = installed_parse(dpkg);
+    GString *g = g_string_new(NULL);
+    for (guint i = 0; p && dkms_in_use(inst, p) && i < p->inst->len; i++) {
+        char *b = base_name(((AptPkg *)p->inst->pdata[i])->name), *h = headers_for(b);
+        if (h && g_ascii_isdigit(b[12]) && !g_hash_table_contains(inst, h) && !plan_find(p, h)) {
+            if (g->len) g_string_append(g, ", ");
+            g_string_append(g, b + 12);
+        }
+        g_free(h); g_free(b);
+    }
+    g_hash_table_destroy(inst);
+    return g->len ? g_string_free(g, FALSE) : (g_string_free(g, TRUE), NULL);
+}
+
+/* "apt-get <head...> <extra...>", NULL terminated */
+static GPtrArray *apt_argv(const char *const *head, char *const *extra) {
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free);
+    for (; *head; head++) g_ptr_array_add(v, g_strdup(*head));
+    for (; extra && *extra; extra++) g_ptr_array_add(v, g_strdup(*extra));
+    g_ptr_array_add(v, NULL);
+    return v;
+}
+
+/* "name[=version]" list -> NULL terminated copy, NULL when empty */
+static char **strv_copy(const GPtrArray *a) {
+    if (!a || !a->len) return NULL;
+    char **v = g_new0(char *, a->len + 1);
+    for (guint i = 0; i < a->len; i++) v[i] = g_strdup(a->pdata[i]);
+    return v;
+}
+
+/* "apt-cache policy" for the names of both lists */
+static GPtrArray *policy_argv(const GPtrArray *x, const GPtrArray *y) {
+    GPtrArray *v = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(v, g_strdup("apt-cache")); g_ptr_array_add(v, g_strdup("policy"));
+    const GPtrArray *in[] = {x, y};
+    for (int k = 0; k < 2; k++)
+        for (guint i = 0; in[k] && i < in[k]->len; i++) {
+            const char *s = in[k]->pdata[i];
+            add_unique(v, g_strndup(s, strcspn(s, "=")));
+        }
+    g_ptr_array_add(v, NULL);
+    return v;
+}
+
 
 /* "flatpak remote-ls --updates --<scope> --columns=application,branch,origin,download-size,name" */
 static GPtrArray *fp_parse(const char *out, const char *scope, GHashTable *apps) {
@@ -1025,10 +1174,11 @@ typedef struct {
     UpdMode mode; UpdNote note;
     GPtrArray *fp_upd;                          /* FpUpd* */
     char *note_text, *plan_sig, *reboot_msg, **prot_extra;
+    char **hdr_extra;                           /* kernel headers that the plan adds to the apt command line */
     guint upd_gen;
     gboolean has_apt, checking, fp_err, never_remove, reboot_dismissed;
     /* NVIDIA section of the updates page */
-    GtkWidget *nv_box, *nv_lbl, *nv_btn, *nv_sb_btn, *nv_cuda;
+    GtkWidget *nv_box, *nv_lbl, *nv_btn, *nv_sb_btn, *nv_cuda, *nv_cuda_row;
     char *nv_gpu, *nv_ver;                      /* detected GPU (NULL: none), installed nvidia-driver version (NULL: none) */
     gboolean nv_reboot;                         /* the driver was installed in this session */
 } App;
@@ -1578,10 +1728,15 @@ static void upd_render(App *a) {
     case UN_LOW_SPACE: g_string_append(nt, _("Not enough free disk space (less than 1 GB). Free some space before updating Debian packages.")); break;
     case UN_NEVER_REMOVE: g_string_append(nt, _("Safe mode: packages are never removed. Updates that need new or removed packages stay held back.")); break;
     case UN_PROTECTED: g_string_append_printf(nt, _("The full update would remove protected packages: %s."), a->note_text); g_string_append_printf(nt, " %s", tail); break;
+    case UN_NO_HEADERS: g_string_append_printf(nt, _("The full update would install a kernel without its headers (%s), so DKMS modules such as NVIDIA could not be built for it."), a->note_text); g_string_append_printf(nt, " %s", tail); break;
     case UN_TOO_MANY: g_string_append_printf(nt, _("The full update would remove %s packages, too many to apply automatically."), a->note_text); g_string_append_printf(nt, " %s", tail); break;
     case UN_FULL_FAILED: g_string_append_printf(nt, _("The full update could not be calculated (common during transitions in Debian unstable): %s"), a->note_text); g_string_append_printf(nt, " %s", tail); break;
     case UN_SAFE_FAILED: g_string_append_printf(nt, _("The update could not be calculated: %s"), a->note_text); break;
     default: break;
+    }
+    if (p && a->hdr_extra) {
+        if (nt->len) g_string_append_c(nt, '\n');
+        g_string_append(nt, _("Kernel headers were added so that DKMS modules (such as NVIDIA) can be built."));
     }
     if (p && p->kept->len) {
         if (nt->len) g_string_append_c(nt, '\n');
@@ -1617,11 +1772,30 @@ static void upd_render(App *a) {
 }
 
 /* ---- checking: the commands run in parallel; the last one to answer finishes the job ---- */
-enum { Q_FPU, Q_FPS, Q_FULL, Q_SAFE, Q_MANUAL, Q_PROT, Q_KERN, Q_N };
-typedef struct { App *a; guint gen; int pending; char *out[Q_N]; gboolean ok[Q_N]; } Check;
+enum { Q_FPU, Q_FPS, Q_FULL, Q_SAFE, Q_MANUAL, Q_PROT, Q_KERN, Q_POL, Q_FULLH, Q_SAFEH, Q_N };
+typedef struct { App *a; guint gen; int pending; char *out[Q_N]; gboolean ok[Q_N];
+                 int stage; GPtrArray *want[2], *extra[2]; } Check;     /* [0] full-upgrade, [1] upgrade */
 typedef struct { Check *c; int which; } Q;
 
-static void chk_free(Check *c) { for (int i = 0; i < Q_N; i++) g_free(c->out[i]); g_free(c); }
+static void chk_free(Check *c) {
+    for (int i = 0; i < Q_N; i++) g_free(c->out[i]);
+    for (int i = 0; i < 2; i++) { g_clear_pointer(&c->want[i], g_ptr_array_unref); g_clear_pointer(&c->extra[i], g_ptr_array_unref); }
+    g_free(c);
+}
+
+/* The simulation with the headers is used when it works; if it does not, the plain one still does, and
+   hdr_missing() holds back a kernel that would arrive without them. */
+static AptPlan *chk_plan(Check *c, int i, char ***extra) {
+    int with = i ? Q_SAFEH : Q_FULLH, plain = i ? Q_SAFE : Q_FULL;
+    *extra = NULL;
+    if (c->out[with]) {
+        AptPlan *p = plan_parse(c->out[with], c->ok[with]);
+        if (p->ok) { *extra = strv_copy(c->extra[i]); return p; }
+        log_append(c->a, c->out[with]);
+        plan_free(p);
+    }
+    return plan_parse(c->out[plain] ? c->out[plain] : "", c->ok[plain]);
+}
 
 static void chk_finish(Check *c) {
     App *a = c->a;
@@ -1646,16 +1820,20 @@ static void chk_finish(Check *c) {
     plan_free(a->plan); a->plan = NULL;
     g_free(a->plan_sig); a->plan_sig = NULL;
     g_free(a->note_text); a->note_text = NULL;
+    g_strfreev(a->hdr_extra); a->hdr_extra = NULL;
     a->mode = UM_NONE; a->note = UN_NONE;
     if (a->has_apt) {
-        AptPlan *full = plan_parse(c->out[Q_FULL] ? c->out[Q_FULL] : "", c->ok[Q_FULL]);
-        AptPlan *safe = plan_parse(c->out[Q_SAFE] ? c->out[Q_SAFE] : "", c->ok[Q_SAFE]);
+        char **full_extra, **safe_extra;
+        AptPlan *full = chk_plan(c, 0, &full_extra);
+        AptPlan *safe = chk_plan(c, 1, &safe_extra);
+        char *no_hdr = hdr_missing(c->out[Q_KERN] ? c->out[Q_KERN] : "", full);
         GHashTable *prot = prot_set_parse(c->out[Q_PROT] ? c->out[Q_PROT] : "");
         GHashTable *manual = name_set_parse(c->out[Q_MANUAL] ? c->out[Q_MANUAL] : "");
         plan_classify(full, prot, manual, a->prot_extra, un.release);
         plan_classify(safe, prot, manual, a->prot_extra, un.release);
-        a->mode = choose_plan(full, safe, a->never_remove, low_disk_space(), &a->note);
+        a->mode = choose_plan(full, safe, a->never_remove, low_disk_space(), no_hdr != NULL, &a->note);
         if (a->note == UN_PROTECTED) a->note_text = protected_names(full);
+        else if (a->note == UN_NO_HEADERS) a->note_text = g_strdup(no_hdr);
         else if (a->note == UN_TOO_MANY) a->note_text = g_strdup_printf("%u", full->remv->len);
         else if (a->note == UN_FULL_FAILED || a->note == UN_SAFE_FAILED) {
             const char *e = a->note == UN_SAFE_FAILED ? safe->err : full->err ? full->err : safe->err;
@@ -1666,6 +1844,10 @@ static void chk_finish(Check *c) {
         if (keep != full) plan_free(full);
         if (keep != safe) plan_free(safe);
         a->plan = keep;
+        a->hdr_extra = a->mode == UM_FULL ? full_extra : a->mode == UM_SAFE ? safe_extra : NULL;
+        if (a->hdr_extra != full_extra) g_strfreev(full_extra);
+        if (a->hdr_extra != safe_extra) g_strfreev(safe_extra);
+        g_free(no_hdr);
         if (a->plan) {
             g_ptr_array_sort(a->plan->inst, cmp_aptpkg); g_ptr_array_sort(a->plan->remv, cmp_aptrm);
             g_ptr_array_sort(a->plan->kept, cmp_str);
@@ -1684,17 +1866,53 @@ static void chk_finish(Check *c) {
     chk_free(c);
 }
 
+static void chk_advance(Check *c);
+
 static void on_chk_out(App *a, gboolean ok, const char *out, gpointer u) {
     Q *q = u; Check *c = q->c; int w = q->which; g_free(q);
     busy_add(a, -1);
     g_free(c->out[w]); c->out[w] = g_strdup(out); c->ok[w] = ok;
-    if (--c->pending == 0) chk_finish(c);
+    if (--c->pending == 0) chk_advance(c);
 }
 
 static void chk_run(Check *c, int which, const char *const *argv) {
     Q *q = g_new0(Q, 1); q->c = c; q->which = which;
     c->pending++;                                    /* counted before the spawn: a failed spawn answers at once */
     run_ex(c->a, argv, on_chk_out, q, TRUE);
+}
+
+/* Called when all commands of a stage have answered.  0: plain queries; 1: which of the missing headers exist;
+   2: simulations with them added. */
+static void chk_advance(Check *c) {
+    static const char *const full[] = {"apt-get", "-q", "-s", "full-upgrade", NULL};
+    static const char *const safe[] = {"apt-get", "-q", "-s", "upgrade", NULL};
+    App *a = c->a;
+    if (c->gen != a->upd_gen || !a->has_apt || c->stage == 2) { chk_finish(c); return; }
+    c->pending = 1;                                  /* released below */
+    if (c->stage == 0) {
+        struct utsname un; uname(&un);
+        for (int i = 0; i < 2; i++) {
+            AptPlan *p = plan_parse(c->out[i ? Q_SAFE : Q_FULL] ? c->out[i ? Q_SAFE : Q_FULL] : "", c->ok[i ? Q_SAFE : Q_FULL]);
+            c->want[i] = hdr_wanted(c->out[Q_KERN] ? c->out[Q_KERN] : "", p, un.release, FALSE);
+            plan_free(p);
+        }
+        c->stage = 1;
+        if (c->want[0]->len || c->want[1]->len) {
+            GPtrArray *v = policy_argv(c->want[0], c->want[1]);
+            chk_run(c, Q_POL, (const char *const *)v->pdata); g_ptr_array_unref(v);
+        }
+    } else {
+        c->stage = 2;
+        for (int i = 0; i < 2; i++) {
+            c->extra[i] = hdr_available(c->want[i], c->out[Q_POL] ? c->out[Q_POL] : "");
+            if (!c->extra[i]->len) continue;
+            g_ptr_array_add(c->extra[i], NULL);
+            GPtrArray *v = apt_argv(i ? safe : full, (char **)c->extra[i]->pdata);
+            g_ptr_array_remove_index(c->extra[i], c->extra[i]->len - 1);
+            chk_run(c, i ? Q_SAFEH : Q_FULLH, (const char *const *)v->pdata); g_ptr_array_unref(v);
+        }
+    }
+    if (--c->pending == 0) chk_advance(c);
 }
 
 static void start_check(App *a) {
@@ -1704,7 +1922,8 @@ static void start_check(App *a) {
     static const char *const safe[] = {"apt-get", "-q", "-s", "upgrade", NULL};
     static const char *const man[] = {"apt-mark", "showmanual", NULL};
     static const char *const prot[] = {"dpkg-query", "-W", "-f=${Package}\t${Essential}\t${Priority}\t${Protected}\n", NULL};
-    static const char *const kern[] = {"dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\n", "linux-image-*", NULL};
+    static const char *const kern[] = {"dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\t${Version}\n",
+                                       "linux-image-*", "linux-headers-*", "dkms", NULL};
     Check *c = g_new0(Check, 1); c->a = a; c->gen = ++a->upd_gen; c->pending = 1;   /* the extra 1 is released below */
     a->checking = TRUE;
     char **sp = enabled_remotes(a); gboolean fp_any = a->has_fp && sp[0]; g_strfreev(sp);
@@ -1714,7 +1933,7 @@ static void start_check(App *a) {
         chk_run(c, Q_PROT, prot); chk_run(c, Q_KERN, kern);
     }
     upd_render(a);
-    if (--c->pending == 0) chk_finish(c);
+    if (--c->pending == 0) chk_advance(c);
 }
 
 /* ---- review dialog ---- */
@@ -1804,8 +2023,8 @@ static gboolean confirm_updates(App *a, gboolean deb, gboolean fp) {
 
 /* ---- applying: verify -> apt (pkexec) -> flatpak.  Everything the steps need is copied into Apply before the
    dialog opens, because a new check may replace a->plan while the dialog is on screen. ---- */
-typedef struct { App *a; gboolean deb, fp, no_removals; UpdMode mode; char *sig; } Apply;
-static void apply_free(Apply *ap) { g_free(ap->sig); g_free(ap); }
+typedef struct { App *a; gboolean deb, fp, no_removals; UpdMode mode; char *sig, **extra; } Apply;
+static void apply_free(Apply *ap) { g_free(ap->sig); g_strfreev(ap->extra); g_free(ap); }
 
 static void upd_finish(Apply *ap, gboolean ok) {
     App *a = ap->a;
@@ -1846,6 +2065,7 @@ static void apt_step(Apply *ap) {
     for (int i = 0; head[i]; i++) g_ptr_array_add(v, g_strdup(head[i]));
     if (ap->no_removals) g_ptr_array_add(v, g_strdup("--no-remove"));   /* apt aborts if a removal shows up anyway */
     g_ptr_array_add(v, g_strdup(ap->mode == UM_FULL ? "full-upgrade" : "upgrade"));
+    for (char **x = ap->extra; x && *x; x++) g_ptr_array_add(v, g_strdup(*x));
     g_ptr_array_add(v, NULL);
     set_status(a, _("Updating Debian packages…"));
     run(a, (const char *const *)v->pdata, on_apt_done, ap);              /* argv is copied at spawn */
@@ -1871,7 +2091,9 @@ static void verify_step(Apply *ap) {
     static const char *const full[] = {"apt-get", "-q", "-s", "full-upgrade", NULL};
     static const char *const safe[] = {"apt-get", "-q", "-s", "upgrade", NULL};
     set_status(ap->a, _("Verifying the update plan…"));
-    run_ex(ap->a, ap->mode == UM_FULL ? full : safe, on_verify, ap, TRUE);
+    GPtrArray *v = apt_argv(ap->mode == UM_FULL ? full : safe, ap->extra);
+    run_ex(ap->a, (const char *const *)v->pdata, on_verify, ap, TRUE);
+    g_ptr_array_unref(v);
 }
 
 static void on_upd_apply(GtkButton *b, App *a) {
@@ -1884,6 +2106,7 @@ static void on_upd_apply(GtkButton *b, App *a) {
     Apply *ap = g_new0(Apply, 1);
     ap->a = a; ap->deb = deb; ap->fp = fp; ap->mode = a->mode;
     ap->sig = deb ? g_strdup(a->plan_sig) : NULL;
+    ap->extra = deb ? g_strdupv(a->hdr_extra) : NULL;
     ap->no_removals = !deb || !p->remv->len;
     if (!confirm_updates(a, deb, fp)) { apply_free(ap); return; }
     a->acting = TRUE; upd_buttons(a);
@@ -1914,13 +2137,14 @@ static GtkWidget *build_reboot_bar(App *a) {
    update: a simulation, the protected-package check, a review dialog, a second simulation compared with the first,
    and only then apt, run with DEBIAN_FRONTEND=noninteractive: a debconf question would wait for an answer that
    nobody can give from here and freeze the operation. */
-typedef struct { App *a; GPtrArray *pkgs; int pending; char *out[3]; gboolean ok[3]; char *sig; gboolean no_removals; } Nv;
+typedef struct { App *a; GPtrArray *pkgs; int pending; char *out[5]; gboolean ok[5]; int stage; GPtrArray *want; char *sig; gboolean no_removals; } Nv;
 typedef struct { Nv *nv; int which; } NvQ;
-enum { NQ_SIM, NQ_MANUAL, NQ_PROT };
+enum { NQ_SIM, NQ_MANUAL, NQ_PROT, NQ_KERN, NQ_POL };
 
 static void nv_free(Nv *nv) {
     g_ptr_array_unref(nv->pkgs);
-    for (int i = 0; i < 3; i++) g_free(nv->out[i]);
+    for (int i = 0; i < 5; i++) g_free(nv->out[i]);
+    g_clear_pointer(&nv->want, g_ptr_array_unref);
     g_free(nv->sig); g_free(nv);
 }
 
@@ -1952,7 +2176,8 @@ static void nv_render(App *a) {
         ? g_strdup_printf(_("%s\nDriver installed: version %s. Its future updates arrive with the system updates above."), a->nv_gpu, a->nv_ver)
         : g_strdup_printf(_("%s\nThe proprietary driver (nvidia-driver) is not installed."), a->nv_gpu);
     gtk_label_set_text(GTK_LABEL(a->nv_lbl), t); g_free(t);
-    gtk_button_set_label(GTK_BUTTON(a->nv_btn), a->nv_ver ? _("Installed") : _("Install NVIDIA driver…"));
+    gtk_widget_set_visible(a->nv_btn, !a->nv_ver);              /* nothing left to install: no dead controls */
+    gtk_widget_set_visible(a->nv_cuda_row, !a->nv_ver);
     gtk_widget_set_visible(a->nv_sb_btn, secure_boot_on());     /* registering the key is only about Secure Boot */
     upd_buttons(a);
 }
@@ -2309,17 +2534,47 @@ static void nv_planned(Nv *nv) {                    /* the three queries have an
     else nv_verify(nv);
 }
 
+static void nv_advance(Nv *nv);
+
 static void on_nv_q(App *a, gboolean ok, const char *out, gpointer u) {
     NvQ *q = u; Nv *nv = q->nv; int w = q->which; g_free(q);
     busy_add(a, -1);
     g_free(nv->out[w]); nv->out[w] = g_strdup(out); nv->ok[w] = ok;
-    if (--nv->pending == 0) nv_planned(nv);
+    if (--nv->pending == 0) nv_advance(nv);
 }
 
 static void nv_run(Nv *nv, int which, const char *const *argv) {
     NvQ *q = g_new0(NvQ, 1); q->nv = nv; q->which = which;
     nv->pending++;                                   /* counted before the spawn: a failed spawn answers at once */
     run_ex(nv->a, argv, on_nv_q, q, TRUE);
+}
+
+/* Three stages: what is installed; which headers metapackage exists; the simulation. */
+static void nv_advance(Nv *nv) {
+    if (nv->stage == 2) { nv_planned(nv); return; }
+    nv->pending = 1;                                 /* released below */
+    if (nv->stage == 0) {
+        struct utsname un; uname(&un);
+        nv->want = hdr_wanted(nv->out[NQ_KERN] ? nv->out[NQ_KERN] : "", NULL, un.release, TRUE);
+        nv->stage = 1;
+        if (nv->want->len) {
+            GPtrArray *v = policy_argv(nv->want, NULL);
+            nv_run(nv, NQ_POL, (const char *const *)v->pdata); g_ptr_array_unref(v);
+        }
+    } else {
+        nv->stage = 2;
+        GPtrArray *h = hdr_available(nv->want, nv->out[NQ_POL] ? nv->out[NQ_POL] : "");
+        for (guint i = 0; i < h->len; i++) {         /* the running kernel's headers are in the list already */
+            gboolean dup = FALSE;
+            for (guint k = 0; k < nv->pkgs->len; k++) if (!strcmp(nv->pkgs->pdata[k], h->pdata[i])) dup = TRUE;
+            if (!dup) g_ptr_array_add(nv->pkgs, g_strdup(h->pdata[i]));
+        }
+        g_ptr_array_unref(h);
+        GPtrArray *v = g_ptr_array_new_with_free_func(g_free); nv_sim_argv(nv, v);
+        nv_run(nv, NQ_SIM, (const char *const *)v->pdata);
+        g_ptr_array_unref(v);
+    }
+    if (--nv->pending == 0) nv_advance(nv);
 }
 
 static void on_nv_install(GtkButton *b, App *a) {
@@ -2330,11 +2585,10 @@ static void on_nv_install(GtkButton *b, App *a) {
     Nv *nv = g_new0(Nv, 1); nv->a = a; nv->pkgs = nv_packages(un.release, gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->nv_cuda))); nv->pending = 1;   /* released below */
     a->acting = TRUE; a->fail = FALSE; upd_buttons(a);
     set_status(a, _("Calculating the NVIDIA driver installation…"));
-    GPtrArray *v = g_ptr_array_new_with_free_func(g_free); nv_sim_argv(nv, v);
-    nv_run(nv, NQ_SIM, (const char *const *)v->pdata);
-    g_ptr_array_unref(v);
-    nv_run(nv, NQ_MANUAL, man); nv_run(nv, NQ_PROT, prot);
-    if (--nv->pending == 0) nv_planned(nv);
+    static const char *const kern[] = {"dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\t${Version}\n",
+                                       "linux-image-*", "linux-headers-*", "dkms", NULL};
+    nv_run(nv, NQ_KERN, kern); nv_run(nv, NQ_MANUAL, man); nv_run(nv, NQ_PROT, prot);
+    if (--nv->pending == 0) nv_advance(nv);
 }
 
 static GtkWidget *build_updates_page(App *a) {
@@ -2381,11 +2635,22 @@ static GtkWidget *build_updates_page(App *a) {
     gtk_box_pack_start(GTK_BOX(a->nv_box), nvh, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(a->nv_box), a->nv_lbl, FALSE, FALSE, 0);
     a->nv_cuda = gtk_check_button_new_with_label(_("Also install the CUDA toolkit (optional, several GB)"));
+    /* the long explanation stays one click away, in a popover, so it does not take room from the update list */
     GtkWidget *cinfo = gtk_label_new(_("CUDA toolkit (nvidia-cuda-toolkit): the nvcc compiler and the development libraries for programs that compute on the GPU. You need it to write CUDA code or to build software with CUDA support from source (for example llama.cpp, or extensions for PyTorch and TensorFlow). You do not need it to run such programs, to play, to watch videos or to encode with NVENC: the driver already brings what they use (libcuda1, NVENC, NVDEC, VDPAU). The download is several GB."));
-    gtk_label_set_xalign(GTK_LABEL(cinfo), 0); gtk_label_set_line_wrap(GTK_LABEL(cinfo), TRUE); gtk_label_set_max_width_chars(GTK_LABEL(cinfo), 90);
-    gtk_style_context_add_class(gtk_widget_get_style_context(cinfo), "dim-label");
-    gtk_box_pack_start(GTK_BOX(a->nv_box), a->nv_cuda, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(a->nv_box), cinfo, FALSE, FALSE, 0);
+    gtk_label_set_xalign(GTK_LABEL(cinfo), 0); gtk_label_set_line_wrap(GTK_LABEL(cinfo), TRUE); gtk_label_set_max_width_chars(GTK_LABEL(cinfo), 52);
+    g_object_set(cinfo, "margin", 12, NULL);
+    GtkWidget *chelp = gtk_menu_button_new();
+    gtk_button_set_image(GTK_BUTTON(chelp), gtk_image_new_from_icon_name("dialog-information-symbolic", GTK_ICON_SIZE_BUTTON));
+    gtk_button_set_relief(GTK_BUTTON(chelp), GTK_RELIEF_NONE);
+    gtk_widget_set_tooltip_text(chelp, _("What is the CUDA toolkit?"));
+    atk_object_set_name(gtk_widget_get_accessible(chelp), _("What is the CUDA toolkit?"));
+    GtkWidget *pop = gtk_popover_new(chelp);
+    gtk_container_add(GTK_CONTAINER(pop), cinfo); gtk_widget_show(cinfo);
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(chelp), pop);
+    a->nv_cuda_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_box_pack_start(GTK_BOX(a->nv_cuda_row), a->nv_cuda, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(a->nv_cuda_row), chelp, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(a->nv_box), a->nv_cuda_row, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(a->nv_box), nvrow, FALSE, FALSE, 0);
     gtk_widget_show_all(a->nv_box); gtk_widget_set_no_show_all(a->nv_box, TRUE); gtk_widget_hide(a->nv_box);
     gtk_box_pack_start(GTK_BOX(box), a->nv_box, FALSE, FALSE, 0);
